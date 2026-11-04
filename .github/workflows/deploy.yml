@@ -27,8 +27,10 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
+      # CARTO_API_KEY è opzionale: se il secret non esiste la mappa usa i
+      # tile di OpenStreetMap (vedi AppConstants.tileUrlTemplate).
       - name: Build web
-        run: flutter build web --release --base-href "/Mappa-Benzinai/"
+        run: flutter build web --release --base-href "/Mappa-Benzinai/" --dart-define=CARTO_API_KEY=${{ secrets.CARTO_API_KEY }}
 
       - name: Deploy to GitHub Pages
         uses: peaceiris/actions-gh-pages@v3

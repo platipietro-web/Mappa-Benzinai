@@ -938,7 +938,6 @@ class _RoutePlannerScreenState extends State<RoutePlannerScreen> {
         children: [
           TileLayer(
             urlTemplate: AppConstants.tileUrlTemplate,
-            subdomains: AppConstants.tileSubdomains,
             evictErrorTileStrategy: EvictErrorTileStrategy.dispose,
             userAgentPackageName: 'it.mappabenzinai.app',
           ),

@@ -343,7 +343,6 @@ class _FavoritesPageState extends State<FavoritesPage> {
         children: [
           TileLayer(
             urlTemplate: AppConstants.tileUrlTemplate,
-            subdomains: AppConstants.tileSubdomains,
             evictErrorTileStrategy: EvictErrorTileStrategy.dispose,
             userAgentPackageName: 'it.mappabenzinai.app',
           ),

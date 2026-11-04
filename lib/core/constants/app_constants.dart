@@ -12,14 +12,22 @@ class AppConstants {
   static const String osmUserAgent =
       'MappaBenzinai/1.0 (+plati.pietro@gmail.com)';
 
-  // Tile raster CARTO (gratuite, nessuna API key, pensate per l'uso in app —
-  // a differenza di tile.openstreetmap.org che vieta l'uso "bulk" da app
-  // distribuite a molti utenti).
-  static const String tileUrlTemplate =
-      'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png';
-  static const List<String> tileSubdomains = ['a', 'b', 'c', 'd'];
-  static const String tileAttribution =
-      '© OpenStreetMap contributors © CARTO';
+  // ─── Tile mappa ────────────────────────────────────────────────────────────
+  // CARTO dal 2026 richiede una API key (gratuita fino a 5M richieste/mese
+  // per uso non commerciale: https://carto.com/basemaps/apikey): senza key
+  // ogni tile arriva con il watermark "API KEY REQUIRED". La key si passa in
+  // build con --dart-define=CARTO_API_KEY=... (su GitHub Actions dal secret
+  // omonimo). Se manca, si ripiega sui tile standard di OpenStreetMap, che
+  // non richiedono key (policy: https://operations.osmfoundation.org/policies/tiles/).
+  static const String _cartoApiKey = String.fromEnvironment('CARTO_API_KEY');
+  static const bool _useCarto = _cartoApiKey != '';
+
+  static const String tileUrlTemplate = _useCarto
+      ? 'https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png?key=$_cartoApiKey'
+      : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+  static const String tileAttribution = _useCarto
+      ? '© OpenStreetMap contributors © CARTO'
+      : '© OpenStreetMap contributors';
 
   // ─── Tipi carburante ───────────────────────────────────────────────────────
   static const List<String> fuelTypes = ['Benzina', 'Diesel', 'GPL', 'Metano'];

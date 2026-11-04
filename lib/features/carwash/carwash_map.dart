@@ -49,7 +49,6 @@ class CarWashMap extends StatelessWidget {
         children: [
           TileLayer(
             urlTemplate: AppConstants.tileUrlTemplate,
-            subdomains: AppConstants.tileSubdomains,
             evictErrorTileStrategy: EvictErrorTileStrategy.dispose,
             userAgentPackageName: 'it.mappabenzinai.app',
           ),

@@ -1043,7 +1043,6 @@ class _MapPageState extends State<MapPage> {
         children: [
           TileLayer(
             urlTemplate: AppConstants.tileUrlTemplate,
-            subdomains: AppConstants.tileSubdomains,
             evictErrorTileStrategy: EvictErrorTileStrategy.dispose,
             userAgentPackageName: 'it.mappabenzinai.app',
           ),
