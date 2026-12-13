@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:mappa_prezzi_benzina/domain/entities/price_prediction.dart';
 import 'package:mappa_prezzi_benzina/presentation/bloc/price_prediction_bloc.dart';
 import 'package:mappa_prezzi_benzina/presentation/theme/app_theme.dart';
+import 'package:mappa_prezzi_benzina/presentation/widgets/ui/app_ui.dart';
 
 class PriceTrendWidget extends StatelessWidget {
   const PriceTrendWidget({Key? key}) : super(key: key);
@@ -13,20 +13,7 @@ class PriceTrendWidget extends StatelessWidget {
     return BlocBuilder<PricePredictionBloc, PricePredictionState>(
       builder: (context, state) {
         if (state.isLoading) {
-          return const Padding(
-            padding: EdgeInsets.symmetric(vertical: 8),
-            child: Row(
-              children: [
-                SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-                SizedBox(width: 8),
-                Text('Analisi trend prezzi...'),
-              ],
-            ),
-          );
+          return const _TrendLoading();
         }
 
         final prediction = state.prediction;
@@ -44,58 +31,55 @@ class PriceTrendWidget extends StatelessWidget {
   Widget _trendCard(PricePrediction prediction, String fuelType) {
     final config = _trendConfig(prediction.trend);
 
-    return Container(
-      margin: const EdgeInsets.only(top: 12),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: config.bgColor,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: config.borderColor),
-      ),
+    return _CardShell(
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Icon(config.icon, size: 18, color: config.color),
-              const SizedBox(width: 8),
-              Text(
-                'Previsione prezzi',
-                style: GoogleFonts.poppins(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: AppTheme.textPrimaryColor,
-                ),
-              ),
-              const Spacer(),
-              _trendBadge(prediction, config),
-            ],
-          ),
-          if (prediction.variationPct > 0.1) ...[
-            const SizedBox(height: 6),
-            Text(
-              'Variazione stimata: ${prediction.trend == PriceTrend.rising ? '+' : '-'}'
-              '${prediction.variationPct.toStringAsFixed(1)}%',
-              style: GoogleFonts.poppins(
-                fontSize: 12,
-                color: config.color,
-                fontWeight: FontWeight.w500,
-              ),
+          SectionHeader(
+            title: 'Previsione prezzi',
+            subtitle: fuelType.isNotEmpty ? fuelType : null,
+            trailing: AppTag(
+              label: config.label,
+              icon: config.icon,
+              tone: config.tone,
             ),
-          ],
-          const SizedBox(height: 8),
+          ),
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Icon(Icons.lightbulb_outline_rounded,
-                  size: 14, color: AppTheme.textSecondaryColor),
-              const SizedBox(width: 4),
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: config.color.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(AppRadius.sm),
+                ),
+                child: Icon(Icons.lightbulb_outline_rounded,
+                    size: 20, color: config.color),
+              ),
+              const SizedBox(width: AppSpace.sm),
               Expanded(
-                child: Text(
-                  prediction.advice,
-                  style: GoogleFonts.poppins(
-                    fontSize: 12,
-                    color: AppTheme.textSecondaryColor,
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (prediction.variationPct > 0.1) ...[
+                      Text(
+                        'Variazione stimata: '
+                        '${prediction.trend == PriceTrend.rising ? '+' : '−'}'
+                        '${AppFormat.decimal(prediction.variationPct)}%',
+                        style: AppText.bodyStrong.copyWith(
+                          color: config.color,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                    ],
+                    Text(
+                      prediction.advice,
+                      style: AppText.caption
+                          .copyWith(color: AppTheme.textPrimaryColor),
+                    ),
+                  ],
                 ),
               ),
             ],
@@ -105,66 +89,93 @@ class PriceTrendWidget extends StatelessWidget {
     );
   }
 
-  Widget _trendBadge(PricePrediction prediction, _TrendConfig config) {
-    final label = prediction.trend == PriceTrend.rising
-        ? '↑ In salita'
-        : prediction.trend == PriceTrend.falling
-            ? '↓ In calo'
-            : '→ Stabile';
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: config.color.withOpacity(0.15),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Text(
-        label,
-        style: GoogleFonts.poppins(
-          fontSize: 11,
-          fontWeight: FontWeight.w700,
-          color: config.color,
-        ),
-      ),
-    );
-  }
-
   _TrendConfig _trendConfig(PriceTrend trend) {
     switch (trend) {
       case PriceTrend.rising:
-        return _TrendConfig(
+        return const _TrendConfig(
           icon: Icons.trending_up_rounded,
-          color: Colors.red[600]!,
-          bgColor: Colors.red.withOpacity(0.05),
-          borderColor: Colors.red.withOpacity(0.25),
+          label: 'In salita',
+          color: AppTheme.errorColor,
+          tone: Tone.error,
         );
       case PriceTrend.falling:
-        return _TrendConfig(
+        return const _TrendConfig(
           icon: Icons.trending_down_rounded,
-          color: const Color(0xFF4CAF50),
-          bgColor: const Color(0xFF4CAF50).withOpacity(0.05),
-          borderColor: const Color(0xFF4CAF50).withOpacity(0.25),
+          label: 'In calo',
+          color: AppTheme.successColor,
+          tone: Tone.success,
         );
       case PriceTrend.stable:
-        return _TrendConfig(
+        return const _TrendConfig(
           icon: Icons.trending_flat_rounded,
-          color: Colors.blue[600]!,
-          bgColor: Colors.blue.withOpacity(0.05),
-          borderColor: Colors.blue.withOpacity(0.25),
+          label: 'Stabile',
+          color: AppTheme.primaryColor,
+          tone: Tone.primary,
         );
     }
   }
 }
 
+/// Contenitore card comune (bianco, angoli 18, ombra leggera).
+class _CardShell extends StatelessWidget {
+  const _CardShell({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(top: AppSpace.md),
+      padding: const EdgeInsets.all(AppSpace.lg),
+      decoration: BoxDecoration(
+        color: AppTheme.surfaceColor,
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        boxShadow: AppShadows.card,
+      ),
+      child: child,
+    );
+  }
+}
+
+/// Stato di caricamento: segnaposto con effetto shimmer.
+class _TrendLoading extends StatelessWidget {
+  const _TrendLoading();
+
+  @override
+  Widget build(BuildContext context) {
+    return _CardShell(
+      child: Row(
+        children: [
+          const Shimmer(
+            child: SkeletonBox(width: 40, height: 40, radius: AppRadius.sm),
+          ),
+          const SizedBox(width: AppSpace.sm),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Analisi trend prezzi...', style: AppText.caption),
+                const SizedBox(height: AppSpace.xs),
+                const Shimmer(child: SkeletonBox(width: 160, height: 10)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _TrendConfig {
   final IconData icon;
+  final String label;
   final Color color;
-  final Color bgColor;
-  final Color borderColor;
+  final Tone tone;
 
   const _TrendConfig({
     required this.icon,
+    required this.label,
     required this.color,
-    required this.bgColor,
-    required this.borderColor,
+    required this.tone,
   });
 }

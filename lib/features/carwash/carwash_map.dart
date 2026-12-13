@@ -7,8 +7,6 @@ import 'package:mappa_prezzi_benzina/domain/entities/user_location.dart';
 import 'package:mappa_prezzi_benzina/presentation/theme/app_theme.dart';
 import 'package:mappa_prezzi_benzina/presentation/widgets/current_location_marker.dart';
 
-const _kCarWashColor = Color(0xFF0891B2); // cyan-600
-
 class CarWashMap extends StatelessWidget {
   final MapController mapController;
   final List<CarWash> washes;
@@ -17,6 +15,11 @@ class CarWashMap extends StatelessWidget {
   final bool isAddMode;
   final void Function(CarWash) onMarkerTap;
   final void Function(LatLng)? onMapTap;
+
+  /// Altezza della parte bassa della mappa coperta da un pannello sovrapposto
+  /// (es. il pannello con il carosello): l'attribuzione OSM viene spostata
+  /// sopra di essa così resta sempre visibile. Solo presentazione.
+  final double attributionBottomPadding;
 
   const CarWashMap({
     Key? key,
@@ -27,10 +30,19 @@ class CarWashMap extends StatelessWidget {
     this.userLocation,
     this.isAddMode = false,
     this.onMapTap,
+    this.attributionBottomPadding = 0,
   }) : super(key: key);
 
   @override
   Widget build(BuildContext context) {
+    // Il pin selezionato viene disegnato per ultimo, così resta sopra agli
+    // altri. Stessi autolavaggi, stesse coordinate: cambia solo l'ordine.
+    final selectedId = selectedWash?.id;
+    final ordered = [
+      ...washes.where((w) => w.id != selectedId),
+      ...washes.where((w) => w.id == selectedId),
+    ];
+
     return ClipRect(
       child: FlutterMap(
         mapController: mapController,
@@ -52,15 +64,21 @@ class CarWashMap extends StatelessWidget {
             evictErrorTileStrategy: EvictErrorTileStrategy.dispose,
             userAgentPackageName: 'it.mappabenzinai.app',
           ),
-          RichAttributionWidget(
-            attributions: [
-              TextSourceAttribution(AppConstants.tileAttribution),
-            ],
+          // In basso a sinistra: l'angolo in basso a destra è riservato al
+          // pulsante flottante "La mia posizione".
+          Padding(
+            padding: EdgeInsets.only(bottom: attributionBottomPadding),
+            child: RichAttributionWidget(
+              alignment: AttributionAlignment.bottomLeft,
+              attributions: [
+                TextSourceAttribution(AppConstants.tileAttribution),
+              ],
+            ),
           ),
           if (userLocation != null)
             MarkerLayer(markers: [_userMarker(userLocation!)]),
           MarkerLayer(
-            markers: washes.map(_washMarker).toList(),
+            markers: ordered.map(_washMarker).toList(),
           ),
         ],
       ),
@@ -76,36 +94,64 @@ class CarWashMap extends StatelessWidget {
 
   Marker _washMarker(CarWash wash) {
     final isSelected = selectedWash?.id == wash.id;
+    // Ancoraggio invariato (centro del marker sulle coordinate). Il riquadro
+    // è almeno 44×44 per un tocco comodo; da selezionato include l'alone.
+    final box = isSelected ? 56.0 : 44.0;
     return Marker(
       point: LatLng(wash.latitude, wash.longitude),
-      width: isSelected ? 48 : 40,
-      height: isSelected ? 48 : 40,
+      width: box,
+      height: box,
       child: GestureDetector(
         onTap: () => onMarkerTap(wash),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          decoration: BoxDecoration(
-            color: isSelected ? AppTheme.accentColor : _kCarWashColor,
-            shape: BoxShape.circle,
-            border: Border.all(
-              color: Colors.white,
-              width: isSelected ? 3 : 2,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: (isSelected ? AppTheme.accentColor : _kCarWashColor)
-                    .withOpacity(0.5),
-                blurRadius: isSelected ? 14 : 6,
-                spreadRadius: isSelected ? 3 : 1,
-              ),
-            ],
-          ),
-          child: Icon(
-            Icons.local_car_wash,
-            color: Colors.white,
-            size: isSelected ? 22 : 18,
-          ),
+        behavior: HitTestBehavior.opaque,
+        child: Semantics(
+          button: true,
+          selected: isSelected,
+          label: 'Autolavaggio ${wash.name}',
+          child: Center(child: _CarWashPin(selected: isSelected)),
         ),
+      ),
+    );
+  }
+}
+
+/// Pin dell'autolavaggio: cerchio verde acqua con icona bianca e ombra
+/// morbida. Da selezionato è più grande, con un alone colorato attorno.
+class _CarWashPin extends StatelessWidget {
+  const _CarWashPin({required this.selected});
+
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    final size = selected ? 44.0 : 34.0;
+    return AnimatedContainer(
+      duration: AppDurations.medium,
+      curve: Curves.easeOutCubic,
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: AppTheme.carWashColor,
+        shape: BoxShape.circle,
+        border: Border.all(color: Colors.white, width: selected ? 3 : 2.5),
+        boxShadow: [
+          // Alone pieno attorno al pin selezionato (riempie il riquadro 56).
+          BoxShadow(
+            color: AppTheme.carWashColor
+                .withValues(alpha: selected ? 0.28 : 0.0),
+            spreadRadius: selected ? 6 : 0,
+          ),
+          BoxShadow(
+            color: AppTheme.ink.withValues(alpha: selected ? 0.30 : 0.22),
+            blurRadius: selected ? 12 : 8,
+            offset: Offset(0, selected ? 4 : 3),
+          ),
+        ],
+      ),
+      child: Icon(
+        Icons.local_car_wash_rounded,
+        color: Colors.white,
+        size: selected ? 22 : 18,
       ),
     );
   }

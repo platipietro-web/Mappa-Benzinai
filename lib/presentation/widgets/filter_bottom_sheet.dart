@@ -1,8 +1,19 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:mappa_prezzi_benzina/core/constants/app_constants.dart';
 import 'package:mappa_prezzi_benzina/presentation/theme/app_theme.dart';
+import 'package:mappa_prezzi_benzina/presentation/widgets/ui/app_ui.dart';
 
+/// Foglio "Filtri" della mappa.
+///
+/// Le scelte restano locali finché l'utente non tocca "Mostra risultati":
+/// solo allora viene chiamato [onApply] e il foglio si chiude. "Annulla" e la
+/// X chiudono senza applicare nulla.
+///
+/// Il foglio disegna da sé la propria superficie bianca: va aperto con
+/// `showModalBottomSheet(isScrollControlled: true, ...)`; la maniglia di
+/// trascinamento arriva dal tema (`bottomSheetTheme.showDragHandle`).
 class FilterBottomSheet extends StatefulWidget {
   final List<String> selectedFuelTypes;
   final List<String> selectedBrands;
@@ -34,20 +45,36 @@ class _FilterBottomSheetState extends State<FilterBottomSheet> {
 
   static const List<double> _radiusOptions = [5, 10, 25, 50, 100];
 
-  // Tutti i tipi carburante con colore e icona
-  static const _fuelTypes = [
-    _FuelChip('Benzina',          Color(0xFF4CAF50), Icons.local_gas_station),
-    _FuelChip('Benzina Speciale 100', Color(0xFF388E3C), Icons.local_gas_station),
-    
-    
-    _FuelChip('Diesel',           Color(0xFF2196F3), Icons.local_gas_station),
-    _FuelChip('Diesel+',          Color(0xFF1976D2), Icons.local_gas_station),
-    _FuelChip('Diesel HVO',       Color(0xFF0D47A1), Icons.eco),
-    _FuelChip('GPL',              Color(0xFFFF9800), Icons.bubble_chart),
-    _FuelChip('Metano',           Color(0xFF9C27B0), Icons.air),
-    _FuelChip('GNC',              Color(0xFF7B1FA2), Icons.air),
-    _FuelChip('GNL',              Color(0xFF4A148C), Icons.air),
-    _FuelChip('Idrogeno',         Color(0xFF00BCD4), Icons.bolt),
+  /// Larghezza massima dei contenuti su schermi larghi.
+  static const double _maxContentWidth = 560;
+
+  /// Sotto questa altezza intestazione e barra azioni non restano fisse.
+  /// (Intestazione + barra ≈ 145 px: sopra la soglia restano almeno ~75 px
+  /// di contenuto scorrevole, abbastanza per il campo città.)
+  static const double _minHeightForFixedBar = 220;
+
+  // Tutti i tipi carburante selezionabili (il colore del pallino arriva da
+  // AppTheme.fuelColor tramite FuelDot).
+  static const List<String> _fuelTypes = [
+    'Benzina',
+    'Benzina Speciale 100',
+    'Diesel',
+    'Diesel+',
+    'Diesel HVO',
+    'GPL',
+    'Metano',
+    'GNC',
+    'GNL',
+    'Idrogeno',
+  ];
+
+  // Opzioni di ordinamento: valore (invariato) + testi e icona.
+  static const List<_SortOption> _sortOptions = [
+    _SortOption('price', 'Prezzo', 'Prima i più economici', Icons.euro_rounded),
+    _SortOption(
+        'distance', 'Distanza', 'Prima i più vicini', Icons.near_me_rounded),
+    _SortOption(
+        'rating', 'Valutazione', 'Prima i più votati', Icons.star_rounded),
   ];
 
   @override
@@ -66,261 +93,298 @@ class _FilterBottomSheetState extends State<FilterBottomSheet> {
     super.dispose();
   }
 
+  void _apply() {
+    widget.onApply(
+      _selectedFuelTypes,
+      _selectedBrands,
+      _sortBy,
+      _radiusKm,
+      _cityController.text,
+    );
+    Navigator.pop(context);
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Container(
+    final mq = MediaQuery.of(context);
+    final keyboard = mq.viewInsets.bottom;
+    // Dentro il foglio modale il padding superiore di sistema è già stato
+    // rimosso: lo rileggiamo dalla view per non finire sotto la status bar.
+    final systemTop = MediaQueryData.fromView(View.of(context)).padding.top;
+    final available = mq.size.height -
+        systemTop -
+        keyboard -
+        kMinInteractiveDimension - // maniglia del tema
+        AppSpace.md;
+    final maxHeight =
+        math.max(160.0, math.min(available, mq.size.height * 0.9));
+
+    return DecoratedBox(
       decoration: const BoxDecoration(
         color: AppTheme.surfaceColor,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius:
+            BorderRadius.vertical(top: Radius.circular(AppRadius.xl)),
       ),
-      child: SingleChildScrollView(
-        child: Padding(
-          padding: EdgeInsets.only(
-            left: 20,
-            right: 20,
-            top: 20,
-            bottom: MediaQuery.of(context).viewInsets.bottom + 20,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // Handle
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: AppTheme.borderColor,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-              Text(
-                'Filtri',
-                style: GoogleFonts.poppins(
-                  fontSize: 20,
-                  fontWeight: FontWeight.bold,
-                  color: AppTheme.textPrimaryColor,
-                ),
-              ),
-              const SizedBox(height: 20),
+      child: Padding(
+        padding: EdgeInsets.only(bottom: keyboard),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: maxHeight),
+          child: Align(
+            alignment: Alignment.topCenter,
+            heightFactor: 1,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: _maxContentWidth),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final header = Padding(
+                    padding: const EdgeInsets.only(top: AppSpace.xxs),
+                    child: SheetHeader(
+                      title: 'Filtri',
+                      subtitle: 'Scegli cosa vedere sulla mappa',
+                      onClose: () => Navigator.pop(context),
+                    ),
+                  );
+                  final sections = Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                        AppSpace.page, AppSpace.xs, AppSpace.page, AppSpace.xl),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _buildFuelSection(),
+                        const SizedBox(height: AppSpace.xl),
+                        _buildSortSection(),
+                        const SizedBox(height: AppSpace.xl),
+                        _buildRadiusSection(),
+                        const SizedBox(height: AppSpace.xl),
+                        _buildCitySection(),
+                        const SizedBox(height: AppSpace.xl),
+                        _buildBrandSection(),
+                      ],
+                    ),
+                  );
 
-              // ── Tipo carburante ──────────────────────────────────────────
-              _sectionHeader(
-                'Tipo carburante',
-                _selectedFuelTypes.isNotEmpty
-                    ? TextButton(
-                        onPressed: () =>
-                            setState(() => _selectedFuelTypes.clear()),
-                        child: Text('Deseleziona tutto',
-                            style: GoogleFonts.poppins(fontSize: 12)),
-                      )
-                    : TextButton(
-                        onPressed: () => setState(() {
-                          _selectedFuelTypes = _fuelTypes
-                              .map((f) => f.label)
-                              .toList();
-                        }),
-                        child: Text('Seleziona tutto',
-                            style: GoogleFonts.poppins(fontSize: 12)),
+                  // Spazio molto ridotto (telefono in orizzontale con la
+                  // tastiera aperta): intestazione e barra non starebbero
+                  // fisse, quindi scorre tutto il foglio.
+                  if (constraints.maxHeight < _minHeightForFixedBar) {
+                    return SingleChildScrollView(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [header, sections, _buildActionBar()],
                       ),
-              ),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: _fuelTypes.map((fuel) {
-                  final isSelected =
-                      _selectedFuelTypes.contains(fuel.label);
-                  return _FuelFilterChip(
-                    fuel: fuel,
-                    isSelected: isSelected,
-                    onTap: () => setState(() {
-                      if (isSelected) {
-                        _selectedFuelTypes.remove(fuel.label);
-                      } else {
-                        _selectedFuelTypes.add(fuel.label);
-                      }
-                    }),
-                  );
-                }).toList(),
-              ),
+                    );
+                  }
 
-              const SizedBox(height: 24),
-
-              // ── Brand ────────────────────────────────────────────────────
-              _sectionHeader(
-                'Brand',
-                TextButton(
-                  onPressed: () =>
-                      setState(() => _selectedBrands.clear()),
-                  child: Text('Tutti',
-                      style: GoogleFonts.poppins(fontSize: 12)),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: AppConstants.gasStationBrands.map((brand) {
-                  final isSelected = _selectedBrands.contains(brand);
-                  return FilterChip(
-                    label: Text(brand),
-                    selected: isSelected,
-                    onSelected: (selected) => setState(() {
-                      if (selected) {
-                        _selectedBrands.add(brand);
-                      } else {
-                        _selectedBrands.remove(brand);
-                      }
-                    }),
-                    backgroundColor: AppTheme.backgroundColor,
-                    selectedColor:
-                        AppTheme.primaryColor.withOpacity(0.15),
-                    checkmarkColor: AppTheme.primaryColor,
-                    labelStyle: GoogleFonts.poppins(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w500,
-                      color: isSelected
-                          ? AppTheme.primaryColor
-                          : AppTheme.textPrimaryColor,
-                    ),
-                  );
-                }).toList(),
-              ),
-
-              const SizedBox(height: 24),
-
-              // ── Raggio ───────────────────────────────────────────────────
-              _sectionHeader('Raggio di ricerca', null),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: _radiusOptions.map((km) {
-                  final isSelected = _radiusKm == km;
-                  return ChoiceChip(
-                    label: Text('${km.toInt()} km'),
-                    selected: isSelected,
-                    onSelected: (_) => setState(() => _radiusKm = km),
-                    backgroundColor: AppTheme.backgroundColor,
-                    selectedColor: AppTheme.primaryColor.withOpacity(0.15),
-                    labelStyle: GoogleFonts.poppins(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w500,
-                      color: isSelected
-                          ? AppTheme.primaryColor
-                          : AppTheme.textPrimaryColor,
-                    ),
-                    side: BorderSide(
-                      color: isSelected
-                          ? AppTheme.primaryColor
-                          : AppTheme.borderColor,
-                    ),
-                  );
-                }).toList(),
-              ),
-
-              const SizedBox(height: 24),
-
-              // ── Città ────────────────────────────────────────────────────
-              _sectionHeader('Città', null),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _cityController,
-                decoration: InputDecoration(
-                  hintText: 'Es. Milano, Roma...',
-                  hintStyle: GoogleFonts.poppins(
-                      fontSize: 14, color: AppTheme.textSecondaryColor),
-                  prefixIcon: const Icon(Icons.location_city_rounded,
-                      size: 20, color: AppTheme.textSecondaryColor),
-                  suffixIcon: _cityController.text.isNotEmpty
-                      ? IconButton(
-                          icon: const Icon(Icons.clear_rounded, size: 18),
-                          onPressed: () =>
-                              setState(() => _cityController.clear()),
-                        )
-                      : null,
-                  filled: true,
-                  fillColor: AppTheme.backgroundColor,
-                  contentPadding: const EdgeInsets.symmetric(vertical: 10),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: BorderSide.none,
-                  ),
-                ),
-                style: GoogleFonts.poppins(fontSize: 14),
-                onChanged: (_) => setState(() {}),
-              ),
-
-              const SizedBox(height: 24),
-
-              // ── Ordina per ───────────────────────────────────────────────
-              _sectionHeader('Ordina per', null),
-              const SizedBox(height: 8),
-              ...[
-                ('price', 'Prezzo (dal più basso)', Icons.euro),
-                ('distance', 'Distanza', Icons.near_me),
-                ('rating', 'Valutazione', Icons.star),
-              ].map((option) {
-                return RadioListTile<String>(
-                  contentPadding: EdgeInsets.zero,
-                  title: Row(
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Icon(option.$3,
-                          size: 18, color: AppTheme.textSecondaryColor),
-                      const SizedBox(width: 8),
-                      Text(
-                        option.$2,
-                        style: GoogleFonts.poppins(
-                          fontSize: 14,
-                          color: AppTheme.textPrimaryColor,
-                        ),
-                      ),
+                      header,
+                      Flexible(child: SingleChildScrollView(child: sections)),
+                      _buildActionBar(),
                     ],
-                  ),
-                  value: option.$1,
-                  groupValue: _sortBy,
-                  onChanged: (value) =>
-                      setState(() => _sortBy = value!),
-                  activeColor: AppTheme.primaryColor,
-                );
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ── Tipo carburante ────────────────────────────────────────────────────────
+
+  Widget _buildFuelSection() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SectionHeader(
+          title: 'Carburante',
+          subtitle: 'Vedi i distributori che lo vendono',
+          actionLabel: _selectedFuelTypes.isNotEmpty
+              ? 'Deseleziona tutto'
+              : 'Seleziona tutto',
+          onAction: _selectedFuelTypes.isNotEmpty
+              ? () => setState(() => _selectedFuelTypes.clear())
+              : () => setState(() {
+                    _selectedFuelTypes = List.of(_fuelTypes);
+                  }),
+        ),
+        Wrap(
+          spacing: AppSpace.xs,
+          // Le chip hanno già un'area di tocco di 48 px.
+          runSpacing: 0,
+          children: _fuelTypes.map((fuel) {
+            final isSelected = _selectedFuelTypes.contains(fuel);
+            return _FuelFilterChip(
+              fuel: fuel,
+              isSelected: isSelected,
+              onTap: () => setState(() {
+                if (isSelected) {
+                  _selectedFuelTypes.remove(fuel);
+                } else {
+                  _selectedFuelTypes.add(fuel);
+                }
               }),
+            );
+          }).toList(),
+        ),
+      ],
+    );
+  }
 
-              const SizedBox(height: 20),
+  // ── Ordina per ─────────────────────────────────────────────────────────────
 
-              // ── Bottoni ──────────────────────────────────────────────────
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () => Navigator.pop(context),
-                      child: Text('Annulla',
-                          style: GoogleFonts.poppins(
-                              fontWeight: FontWeight.w600)),
-                    ),
+  Widget _buildSortSection() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SectionHeader(title: 'Ordina per'),
+        for (final option in _sortOptions) ...[
+          if (option != _sortOptions.first)
+            const SizedBox(height: AppSpace.xs),
+          _SortTile(
+            option: option,
+            selected: _sortBy == option.value,
+            onTap: () => setState(() => _sortBy = option.value),
+          ),
+        ],
+      ],
+    );
+  }
+
+  // ── Raggio ─────────────────────────────────────────────────────────────────
+
+  Widget _buildRadiusSection() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SectionHeader(
+          title: 'Raggio di ricerca',
+          subtitle: 'Distanza massima dal centro della mappa',
+        ),
+        _RadiusSelector(
+          options: _radiusOptions,
+          value: _radiusKm,
+          onChanged: (km) => setState(() => _radiusKm = km),
+        ),
+      ],
+    );
+  }
+
+  // ── Città ──────────────────────────────────────────────────────────────────
+
+  Widget _buildCitySection() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SectionHeader(
+          title: 'Città',
+          subtitle: 'Solo i distributori con questa città nell\'indirizzo',
+        ),
+        TextField(
+          controller: _cityController,
+          style: AppText.body,
+          textCapitalization: TextCapitalization.words,
+          textInputAction: TextInputAction.done,
+          decoration: InputDecoration(
+            hintText: 'Es. Milano, Roma…',
+            prefixIcon: const Icon(Icons.location_city_rounded, size: 20),
+            suffixIcon: _cityController.text.isNotEmpty
+                ? IconButton(
+                    tooltip: 'Cancella',
+                    icon: const Icon(Icons.close_rounded, size: 20),
+                    onPressed: () => setState(() => _cityController.clear()),
+                  )
+                : null,
+          ),
+          onChanged: (_) => setState(() {}),
+        ),
+      ],
+    );
+  }
+
+  // ── Marchi ─────────────────────────────────────────────────────────────────
+
+  Widget _buildBrandSection() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SectionHeader(
+          title: 'Marchi',
+          subtitle: 'Se non ne scegli nessuno li vedi tutti',
+          // "Tutti" azzera la scelta: serve solo se qualcosa è selezionato.
+          actionLabel: _selectedBrands.isNotEmpty ? 'Tutti' : null,
+          onAction: _selectedBrands.isNotEmpty
+              ? () => setState(() => _selectedBrands.clear())
+              : null,
+        ),
+        Wrap(
+          spacing: AppSpace.xs,
+          runSpacing: 0,
+          children: AppConstants.gasStationBrands.map((brand) {
+            final isSelected = _selectedBrands.contains(brand);
+            return FilterChip(
+              label: Text(brand),
+              selected: isSelected,
+              labelStyle: _chipLabelStyle,
+              onSelected: (selected) => setState(() {
+                if (selected) {
+                  _selectedBrands.add(brand);
+                } else {
+                  _selectedBrands.remove(brand);
+                }
+              }),
+            );
+          }).toList(),
+        ),
+      ],
+    );
+  }
+
+  // ── Barra azioni fissa ─────────────────────────────────────────────────────
+
+  Widget _buildActionBar() {
+    const buttonPadding = EdgeInsets.symmetric(horizontal: 12, vertical: 14);
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        color: AppTheme.surfaceColor,
+        border: Border(top: BorderSide(color: AppTheme.dividerColor)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(
+              AppSpace.page, AppSpace.sm, AppSpace.page, AppSpace.sm),
+          child: Row(
+            children: [
+              Expanded(
+                flex: 2,
+                child: OutlinedButton(
+                  onPressed: () => Navigator.pop(context),
+                  style: OutlinedButton.styleFrom(padding: buttonPadding),
+                  child: const Text(
+                    'Annulla',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: ElevatedButton(
-                      onPressed: () {
-                        widget.onApply(
-                          _selectedFuelTypes,
-                          _selectedBrands,
-                          _sortBy,
-                          _radiusKm,
-                          _cityController.text,
-                        );
-                        Navigator.pop(context);
-                      },
-                      child: Text('Applica',
-                          style: GoogleFonts.poppins(
-                              fontWeight: FontWeight.w600)),
-                    ),
+                ),
+              ),
+              const SizedBox(width: AppSpace.sm),
+              Expanded(
+                flex: 3,
+                child: FilledButton(
+                  onPressed: _apply,
+                  style: FilledButton.styleFrom(padding: buttonPadding),
+                  child: const Text(
+                    'Mostra risultati',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                ],
+                ),
               ),
             ],
           ),
@@ -328,36 +392,22 @@ class _FilterBottomSheetState extends State<FilterBottomSheet> {
       ),
     );
   }
-
-  Widget _sectionHeader(String title, Widget? action) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Text(
-          title,
-          style: GoogleFonts.poppins(
-            fontSize: 15,
-            fontWeight: FontWeight.w600,
-            color: AppTheme.textPrimaryColor,
-          ),
-        ),
-        if (action != null) action,
-      ],
-    );
-  }
 }
 
-// ── Chip carburante colorato ───────────────────────────────────────────────────
+/// Etichetta delle chip: blu scuro quando selezionata.
+final TextStyle _chipLabelStyle = AppText.label.copyWith(
+  color: WidgetStateColor.resolveWith((states) =>
+      states.contains(WidgetState.selected)
+          ? AppTheme.primaryDark
+          : AppTheme.textPrimaryColor),
+);
 
-class _FuelChip {
-  final String label;
-  final Color color;
-  final IconData icon;
-  const _FuelChip(this.label, this.color, this.icon);
-}
+// ── Chip carburante ──────────────────────────────────────────────────────────
 
+/// FilterChip del tema con il pallino colore del carburante; da selezionata
+/// il pallino diventa un segno di spunta (stato leggibile anche senza colore).
 class _FuelFilterChip extends StatelessWidget {
-  final _FuelChip fuel;
+  final String fuel;
   final bool isSelected;
   final VoidCallback onTap;
 
@@ -369,42 +419,270 @@ class _FuelFilterChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
-        padding:
-            const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(
-          color: isSelected
-              ? fuel.color.withOpacity(0.15)
-              : AppTheme.backgroundColor,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: isSelected ? fuel.color : AppTheme.borderColor,
-            width: isSelected ? 1.5 : 1,
+    final color = AppTheme.fuelColor(fuel);
+    return FilterChip(
+      selected: isSelected,
+      onSelected: (_) => onTap(),
+      showCheckmark: false,
+      labelStyle: _chipLabelStyle,
+      // L'avatar riceve dalla chip un riquadro quadrato alto quanto
+      // l'etichetta: pallino e spunta si adattano a quello.
+      avatar: AnimatedSwitcher(
+        duration: AppDurations.fast,
+        transitionBuilder: (child, animation) =>
+            ScaleTransition(scale: animation, child: child),
+        child: isSelected
+            ? Container(
+                key: const ValueKey('on'),
+                decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+                child: const FittedBox(
+                  child: Padding(
+                    padding: EdgeInsets.all(2),
+                    child: Icon(Icons.check_rounded,
+                        size: 12, color: AppTheme.surfaceColor),
+                  ),
+                ),
+              )
+            : Center(
+                key: const ValueKey('off'),
+                child: FuelDot(fuel: fuel, size: 10),
+              ),
+      ),
+      label: Text(fuel),
+    );
+  }
+}
+
+// ── Ordinamento ──────────────────────────────────────────────────────────────
+
+class _SortOption {
+  final String value;
+  final String title;
+  final String caption;
+  final IconData icon;
+  const _SortOption(this.value, this.title, this.caption, this.icon);
+}
+
+/// Opzione di ordinamento come riga selezionabile con indicatore radio.
+class _SortTile extends StatelessWidget {
+  const _SortTile({
+    required this.option,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final _SortOption option;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(AppRadius.md);
+    return MergeSemantics(
+      child: Semantics(
+        inMutuallyExclusiveGroup: true,
+        checked: selected,
+        child: AnimatedContainer(
+          duration: AppDurations.fast,
+          curve: Curves.easeOut,
+          decoration: BoxDecoration(
+            color: selected ? AppTheme.primarySoft : AppTheme.surfaceColor,
+            borderRadius: radius,
+            border: Border.all(
+              color: selected ? AppTheme.primaryColor : AppTheme.borderColor,
+              width: 1.5,
+            ),
           ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(fuel.icon,
-                size: 14,
-                color:
-                    isSelected ? fuel.color : AppTheme.textSecondaryColor),
-            const SizedBox(width: 6),
-            Text(
-              fuel.label,
-              style: GoogleFonts.poppins(
-                fontSize: 12,
-                fontWeight:
-                    isSelected ? FontWeight.w600 : FontWeight.w400,
-                color: isSelected
-                    ? fuel.color
-                    : AppTheme.textPrimaryColor,
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              onTap: onTap,
+              borderRadius: radius,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(10, 10, 14, 10),
+                child: Row(
+                  children: [
+                    AnimatedContainer(
+                      duration: AppDurations.fast,
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        color: selected
+                            ? AppTheme.surfaceColor
+                            : AppTheme.surfaceMuted,
+                        borderRadius: BorderRadius.circular(AppRadius.xs),
+                      ),
+                      child: Icon(
+                        option.icon,
+                        size: 20,
+                        color: selected
+                            ? AppTheme.primaryColor
+                            : AppTheme.textSecondaryColor,
+                      ),
+                    ),
+                    const SizedBox(width: AppSpace.sm),
+                    Expanded(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            option.title,
+                            style: AppText.bodyStrong.copyWith(
+                              color: selected
+                                  ? AppTheme.primaryDark
+                                  : AppTheme.textPrimaryColor,
+                            ),
+                          ),
+                          Text(
+                            option.caption,
+                            style: AppText.caption.copyWith(fontSize: 12.5),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: AppSpace.xs),
+                    _RadioDot(selected: selected),
+                  ],
+                ),
               ),
             ),
-          ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RadioDot extends StatelessWidget {
+  const _RadioDot({required this.selected});
+
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedContainer(
+      duration: AppDurations.fast,
+      width: 22,
+      height: 22,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: AppTheme.surfaceColor,
+        border: Border.all(
+          color: selected ? AppTheme.primaryColor : AppTheme.textTertiaryColor,
+          width: 2,
+        ),
+      ),
+      child: AnimatedScale(
+        duration: AppDurations.fast,
+        scale: selected ? 1 : 0,
+        child: Container(
+          width: 10,
+          height: 10,
+          decoration: const BoxDecoration(
+            shape: BoxShape.circle,
+            color: AppTheme.primaryColor,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ── Raggio ───────────────────────────────────────────────────────────────────
+
+/// Selettore a segmenti (stile segmented control) su una sola riga: tutte le
+/// opzioni restano visibili anche su telefoni stretti.
+class _RadiusSelector extends StatelessWidget {
+  const _RadiusSelector({
+    required this.options,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final List<double> options;
+  final double value;
+  final ValueChanged<double> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(AppSpace.xxs),
+      decoration: BoxDecoration(
+        color: AppTheme.surfaceMuted,
+        borderRadius: BorderRadius.circular(AppRadius.md),
+      ),
+      child: Row(
+        children: [
+          for (final km in options)
+            Expanded(
+              child: _RadiusSegment(
+                label: '${km.toInt()} km',
+                selected: value == km,
+                onTap: () => onChanged(km),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _RadiusSegment extends StatelessWidget {
+  const _RadiusSegment({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(AppRadius.xs + 2);
+    return MergeSemantics(
+      child: Semantics(
+        inMutuallyExclusiveGroup: true,
+        checked: selected,
+        child: AnimatedContainer(
+          duration: AppDurations.fast,
+          curve: Curves.easeOut,
+          height: 44,
+          decoration: BoxDecoration(
+            color: selected ? AppTheme.surfaceColor : Colors.transparent,
+            borderRadius: radius,
+            boxShadow: selected ? AppShadows.card : null,
+          ),
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              onTap: onTap,
+              borderRadius: radius,
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      style: AppText.label.copyWith(
+                        fontWeight:
+                            selected ? FontWeight.w800 : FontWeight.w600,
+                        color: selected
+                            ? AppTheme.primaryDark
+                            : AppTheme.textSecondaryColor,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );

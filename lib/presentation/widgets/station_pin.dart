@@ -1,13 +1,16 @@
 import 'package:flutter/material.dart';
 
 import 'package:mappa_prezzi_benzina/core/constants/brand_assets.dart';
+import 'package:mappa_prezzi_benzina/presentation/theme/app_theme.dart';
 
 /// Pin a goccia per i distributori sulla mappa.
 ///
-/// La sagoma (cornice + punta) è sempre in un colore neutro, mai nel colore
-/// del brand: il brand compare solo dentro lo slot bianco centrale (logo),
-/// così la gerarchia resta leggibile anche con tanti brand diversi insieme.
-/// Geometria basata su un viewBox logico 36x36 (vedi [StationPin._pinPath]).
+/// La sagoma (cornice + punta) indica SOLO il livello di prezzo
+/// ([priceColor], verde/ambra/rosso) oppure, se il dato manca, un grigio-blu
+/// neutro del tema: il marchio compare solo dentro lo slot bianco centrale
+/// (logo), così la gerarchia resta leggibile anche con tanti marchi insieme.
+/// Il pin selezionato ha un anello blu primario con alone.
+/// Geometria basata su un viewBox logico 36x36 (vedi [_PinShellPainter._pinPath]).
 class StationPin extends StatelessWidget {
   const StationPin({
     super.key,
@@ -27,6 +30,10 @@ class StationPin extends StatelessWidget {
   /// Colore della sagoma in base al prezzo rispetto alla media zona
   /// (verde/giallo/rosso). Se null usa il colore neutro di default.
   final Color? priceColor;
+
+  /// Sagoma quando il livello di prezzo non è disponibile: grigio-blu del
+  /// tema, ben distinto dai tre colori del livello prezzo.
+  static const Color _neutralColor = AppTheme.textSecondaryColor;
 
   static const double _viewBox = 36;
   static const double _contentRadius = 6.6;
@@ -51,6 +58,7 @@ class StationPin extends StatelessWidget {
   Widget build(BuildContext context) {
     final logoAsset = BrandAssets.logoAssetFor(brand);
     final contentSize = size * (_contentRadius * 2 / _viewBox);
+    final shellColor = priceColor ?? _neutralColor;
 
     return SizedBox(
       width: _box,
@@ -64,7 +72,7 @@ class StationPin extends StatelessWidget {
                 pad: _pad,
                 size: size,
                 selected: selected,
-                shellColor: priceColor ?? _PinShellPainter.ink,
+                shellColor: shellColor,
               ),
             ),
           ),
@@ -77,8 +85,18 @@ class StationPin extends StatelessWidget {
               width: contentSize,
               height: contentSize,
               child: logoAsset != null
-                  ? Image.asset(logoAsset, fit: BoxFit.contain)
-                  : Icon(Icons.local_gas_station, color: _PinShellPainter.ink, size: contentSize),
+                  ? Image.asset(
+                      logoAsset,
+                      fit: BoxFit.contain,
+                      // Riduzione più morbida: loghi nitidi a 15–25 px.
+                      filterQuality: FilterQuality.medium,
+                      excludeFromSemantics: true,
+                    )
+                  : Icon(
+                      Icons.local_gas_station_rounded,
+                      color: shellColor,
+                      size: contentSize * 0.9,
+                    ),
             ),
         ],
       ),
@@ -99,11 +117,11 @@ class _PinShellPainter extends CustomPainter {
   final bool selected;
   final Color shellColor;
 
-  static const Color ink = Color(0xFF1F2937);
-  static const Color slot = Colors.white;
-  static const Color selectionRing = Color(0xFFF59E0B);
+  static const Color _slot = AppTheme.surfaceColor;
+  static const Color _selection = AppTheme.primaryColor;
 
   static const double _viewBox = 36;
+  static const Offset _headCenter = Offset(18, 13.5);
 
   static final Path _pinPath = Path()
     ..moveTo(18, 3)
@@ -113,6 +131,9 @@ class _PinShellPainter extends CustomPainter {
     ..cubicTo(28.5, 7.695, 23.805, 3, 18, 3)
     ..close();
 
+  /// Stessa sagoma leggermente abbassata, per l'ombra morbida.
+  static final Path _shadowPath = _pinPath.shift(const Offset(0, 1.1));
+
   @override
   void paint(Canvas canvas, Size canvasSize) {
     final scale = size / _viewBox;
@@ -120,44 +141,79 @@ class _PinShellPainter extends CustomPainter {
     canvas.translate(pad, pad);
     canvas.scale(scale);
 
+    // Ombra "a terra" sotto la punta.
     canvas.drawOval(
       Rect.fromCenter(
         center: const Offset(18, 34.5),
-        width: selected ? 18 : 14,
-        height: selected ? 5.2 : 4,
+        width: selected ? 16 : 12,
+        height: selected ? 4.6 : 3.6,
       ),
       Paint()
-        ..color = const Color(0x47101828)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.4),
+        ..color = AppTheme.ink.withValues(alpha: 0.22)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.2),
     );
 
     if (selected) {
+      // Alone morbido + anello primario, separato dalla testa del pin da
+      // uno stacco bianco: si legge su qualsiasi colore di sagoma e mappa.
       canvas.drawCircle(
-        const Offset(18, 13.5),
-        14.5,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 6
-          ..color = selectionRing.withOpacity(0.18),
+        _headCenter,
+        18.5,
+        Paint()..color = _selection.withValues(alpha: 0.16),
       );
       canvas.drawCircle(
-        const Offset(18, 13.5),
-        14.5,
+        _headCenter,
+        14.4,
         Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.6
-          ..color = selectionRing,
+          ..strokeWidth = 2.4
+          ..color = _selection,
+      );
+      canvas.drawCircle(
+        _headCenter,
+        12.2,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.2
+          ..color = _slot,
       );
     }
 
+    // Ombra morbida della sagoma.
+    canvas.drawPath(
+      _shadowPath,
+      Paint()
+        ..color = AppTheme.ink.withValues(alpha: 0.22)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.3),
+    );
+
+    // Sagoma colorata + sottile contorno bianco che la stacca dalla mappa.
     canvas.drawPath(_pinPath, Paint()..color = shellColor);
+    canvas.drawPath(
+      _pinPath,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.1
+        ..strokeJoin = StrokeJoin.round
+        ..color = _slot.withValues(alpha: 0.9),
+    );
 
     if (size >= 24) {
-      canvas.drawCircle(const Offset(18, 13.5), 8.5, Paint()..color = slot);
+      canvas.drawCircle(_headCenter, 8.5, Paint()..color = _slot);
+      // Filo appena visibile attorno allo slot: definisce il bordo del
+      // logo anche sulle sagome chiare (ambra).
+      canvas.drawCircle(
+        _headCenter,
+        8.5,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 0.5
+          ..color = AppTheme.ink.withValues(alpha: 0.08),
+      );
     } else {
       // Alla scala "puntino" lo slot non ospita dettagli leggibili: un
       // nucleo pieno basta a segnalare la presenza di un distributore.
-      canvas.drawCircle(const Offset(18, 13.5), 4.6, Paint()..color = slot);
+      canvas.drawCircle(_headCenter, 4.6, Paint()..color = _slot);
     }
 
     canvas.restore();

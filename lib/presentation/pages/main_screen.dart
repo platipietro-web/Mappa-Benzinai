@@ -54,37 +54,44 @@ class _MainScreenState extends State<MainScreen> {
         index: _index,
         children: _pages,
       ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _index,
-        onDestinationSelected: (i) => setState(() => _index = i),
-        backgroundColor: AppTheme.surfaceColor,
-        indicatorColor: AppTheme.primaryColor.withOpacity(0.12),
-        labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.local_gas_station_outlined),
-            selectedIcon: Icon(Icons.local_gas_station,
-                color: AppTheme.primaryColor),
-            label: 'Carburante',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.favorite_border_rounded),
-            selectedIcon: Icon(Icons.favorite_rounded, color: Colors.red),
-            label: 'Preferiti',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.local_car_wash_outlined),
-            selectedIcon: Icon(Icons.local_car_wash,
-                color: Color(0xFF0891B2)),
-            label: 'Autolavaggio',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.directions_car_outlined),
-            selectedIcon: Icon(Icons.directions_car_filled,
-                color: AppTheme.primaryColor),
-            label: 'Auto',
-          ),
-        ],
+      // Colori, altezza e stile etichette arrivano da navigationBarTheme.
+      bottomNavigationBar: DecoratedBox(
+        decoration: const BoxDecoration(
+          color: AppTheme.surfaceColor,
+          border: Border(top: BorderSide(color: AppTheme.dividerColor)),
+        ),
+        child: NavigationBar(
+          selectedIndex: _index,
+          onDestinationSelected: (i) {
+            setState(() => _index = i);
+            // Tiene allineato il notifier condiviso: senza, un salto esterno
+            // al tab già memorizzato (es. "Le tue auto" dal profilo) non
+            // scatterebbe perché il valore non cambia.
+            _tabNotifier.value = i;
+          },
+          destinations: const [
+            NavigationDestination(
+              icon: Icon(Icons.local_gas_station_outlined),
+              selectedIcon: Icon(Icons.local_gas_station_rounded),
+              label: 'Carburante',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.favorite_border_rounded),
+              selectedIcon: Icon(Icons.favorite_rounded),
+              label: 'Preferiti',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.local_car_wash_outlined),
+              selectedIcon: Icon(Icons.local_car_wash_rounded),
+              label: 'Autolavaggio',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.directions_car_outlined),
+              selectedIcon: Icon(Icons.directions_car_filled_rounded),
+              label: 'Auto',
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:uuid/uuid.dart';
 
 import 'package:mappa_prezzi_benzina/core/constants/app_constants.dart';
@@ -14,6 +13,7 @@ import 'package:mappa_prezzi_benzina/presentation/bloc/dashboard_bloc.dart';
 import 'package:mappa_prezzi_benzina/presentation/bloc/map_bloc.dart'
     show MapBloc, MapLoaded, MapLoading;
 import 'package:mappa_prezzi_benzina/presentation/theme/app_theme.dart';
+import 'package:mappa_prezzi_benzina/presentation/widgets/ui/app_ui.dart';
 
 /// Bottom sheet condiviso per registrare un rifornimento, usato sia dalla
 /// scheda di un distributore (con `station` valorizzato: prezzo e confronto
@@ -48,10 +48,6 @@ Future<void> showRefuelingSheet(
   return showModalBottomSheet(
     context: context,
     isScrollControlled: true,
-    backgroundColor: AppTheme.surfaceColor,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-    ),
     builder: (ctx) {
       return StatefulBuilder(
         builder: (ctx, setSheet) {
@@ -89,181 +85,230 @@ Future<void> showRefuelingSheet(
               (!needsOdometer || (odometerKm != null && odometerKm > 0));
 
           return Padding(
-            padding: EdgeInsets.fromLTRB(
-                24, 20, 24, MediaQuery.of(ctx).viewInsets.bottom + 24),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Registra rifornimento',
-                    style: GoogleFonts.poppins(
-                      fontSize: 17,
-                      fontWeight: FontWeight.bold,
-                      color: AppTheme.textPrimaryColor,
+            padding: EdgeInsets.only(
+                bottom: MediaQuery.of(ctx).viewInsets.bottom),
+            child: SafeArea(
+              top: false,
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.only(bottom: AppSpace.xl),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SheetHeader(
+                      title: 'Registra rifornimento',
+                      subtitle: station?.name,
+                      onClose: () => Navigator.pop(ctx),
                     ),
-                  ),
-                  if (station != null)
-                    Text(
-                      station.name,
-                      style: GoogleFonts.poppins(
-                        fontSize: 13,
-                        color: AppTheme.textSecondaryColor,
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpace.page),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const SizedBox(height: AppSpace.xs),
+                          if (vehicles.isNotEmpty) ...[
+                            DropdownButtonFormField<String?>(
+                              value: selectedVehicle?.id,
+                              decoration: _fieldDecoration(
+                                label: 'Auto',
+                                icon: Icons.directions_car_rounded,
+                              ),
+                              style: AppText.body,
+                              items: [
+                                ...vehicles.map((v) => DropdownMenuItem(
+                                      value: v.id,
+                                      child: Text(v.name),
+                                    )),
+                                const DropdownMenuItem(
+                                    value: null,
+                                    child: Text('Nessun veicolo')),
+                              ],
+                              onChanged: (id) {
+                                setSheet(() {
+                                  selectedVehicle = id == null
+                                      ? null
+                                      : vehicles.firstWhere((v) => v.id == id);
+                                  odometerCtrl.text = selectedVehicle
+                                          ?.lastOdometerKm
+                                          ?.toString() ??
+                                      '';
+                                  if (station == null &&
+                                      selectedVehicle != null) {
+                                    selectedFuel = selectedVehicle!.fuelType;
+                                  }
+                                });
+                              },
+                            ),
+                            const SizedBox(height: AppSpace.md),
+                          ],
+                          if (needsOdometer) ...[
+                            TextFormField(
+                              controller: odometerCtrl,
+                              decoration: _fieldDecoration(
+                                label: 'Chilometraggio attuale',
+                                hint: 'es. 54200',
+                                icon: Icons.speed_rounded,
+                                suffix: 'km',
+                              ),
+                              keyboardType: TextInputType.number,
+                              style: AppText.body,
+                              onChanged: (_) => setSheet(() {}),
+                            ),
+                            const SizedBox(height: AppSpace.md),
+                          ],
+                          DropdownButtonFormField<String>(
+                            value: selectedFuel,
+                            decoration: _fieldDecoration(
+                              label: 'Carburante',
+                              icon: Icons.local_gas_station_rounded,
+                            ),
+                            style: AppText.body,
+                            items: (station != null
+                                    ? station.prices.keys
+                                    : AppConstants.fuelTypes)
+                                .map((k) => DropdownMenuItem(
+                                      value: k,
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          FuelDot(fuel: k, size: 10),
+                                          const SizedBox(width: AppSpace.xs),
+                                          Text(k),
+                                        ],
+                                      ),
+                                    ))
+                                .toList(),
+                            onChanged: (v) {
+                              if (v != null) setSheet(() => selectedFuel = v);
+                            },
+                          ),
+                          const SizedBox(height: AppSpace.md),
+                          if (station == null) ...[
+                            TextFormField(
+                              controller: priceCtrl,
+                              decoration: _fieldDecoration(
+                                label: 'Prezzo al litro',
+                                hint: 'es. 1,899',
+                                icon: Icons.euro_rounded,
+                                suffix: '€/L',
+                              ),
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                      decimal: true),
+                              style: AppText.body,
+                              onChanged: (_) => setSheet(() {}),
+                            ),
+                            const SizedBox(height: AppSpace.md),
+                          ],
+                          TextFormField(
+                            controller: litersCtrl,
+                            decoration: _fieldDecoration(
+                              label: 'Litri riforniti',
+                              hint: 'es. 40',
+                              icon: Icons.water_drop_rounded,
+                              suffix: 'L',
+                            ),
+                            keyboardType:
+                                const TextInputType.numberWithOptions(
+                                    decimal: true),
+                            style: AppText.body,
+                            onChanged: (_) => setSheet(() {}),
+                          ),
+                          const SizedBox(height: AppSpace.md),
+                          if (price > 0) ...[
+                            Container(
+                              padding: const EdgeInsets.all(14),
+                              decoration: BoxDecoration(
+                                color: AppTheme.surfaceMuted,
+                                borderRadius:
+                                    BorderRadius.circular(AppRadius.md),
+                              ),
+                              child: Column(
+                                children: [
+                                  _sheetRow('Prezzo al litro',
+                                      AppFormat.euroPerLiter(price)),
+                                  const SizedBox(height: 6),
+                                  _sheetRow('Totale stimato',
+                                      AppFormat.money(total),
+                                      bold: true),
+                                  if (areaAvg > 0 && saved.abs() > 0.01) ...[
+                                    const SizedBox(height: 6),
+                                    _sheetRow(
+                                      saved >= 0
+                                          ? 'Risparmio vs zona'
+                                          : 'Extra vs zona',
+                                      saved >= 0
+                                          ? '+ ${AppFormat.money(saved)}'
+                                          : '− ${AppFormat.money(saved.abs())}',
+                                      color: saved >= 0
+                                          ? AppTheme.successColor
+                                          : AppTheme.warningColor,
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: AppSpace.lg),
+                          ],
+                          PrimaryButton(
+                            label: 'Salva rifornimento',
+                            icon: Icons.check_rounded,
+                            onPressed: canSave
+                                ? () {
+                                    final log = RefuelingLog(
+                                      id: const Uuid().v4(),
+                                      userId: authState.userId,
+                                      stationId: station?.id ?? '',
+                                      stationName: station?.name ?? '',
+                                      fuelType: selectedFuel,
+                                      pricePerLiter: price,
+                                      liters: liters,
+                                      totalCost: total,
+                                      savedVsArea: saved,
+                                      areaAvgPrice: areaAvg,
+                                      timestamp: DateTime.now(),
+                                      vehicleId: selectedVehicle?.id,
+                                      odometerKm: odometerKm,
+                                    );
+                                    context
+                                        .read<DashboardBloc>()
+                                        .add(LogRefuelingEvent(log));
+                                    if (log.vehicleId != null) {
+                                      context
+                                          .read<VehicleBloc>()
+                                          .add(RefuelingLoggedEvent(log));
+                                    }
+                                    Navigator.pop(ctx);
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          'Rifornimento registrato — '
+                                          '${AppFormat.money(total)}',
+                                        ),
+                                        behavior: SnackBarBehavior.floating,
+                                      ),
+                                    );
+                                  }
+                                : null,
+                          ),
+                          if (!canSave) ...[
+                            const SizedBox(height: AppSpace.xs),
+                            Text(
+                              _missingFieldsHint(
+                                needsPrice: station == null,
+                                needsOdometer: needsOdometer,
+                              ),
+                              textAlign: TextAlign.center,
+                              style: AppText.caption,
+                            ),
+                          ],
+                        ],
                       ),
                     ),
-                  const SizedBox(height: 20),
-                  if (vehicles.isNotEmpty) ...[
-                    _label('Auto'),
-                    const SizedBox(height: 6),
-                    DropdownButtonFormField<String?>(
-                      value: selectedVehicle?.id,
-                      decoration: _sheetInputDecoration(),
-                      style: GoogleFonts.poppins(
-                          fontSize: 13, color: AppTheme.textPrimaryColor),
-                      items: [
-                        ...vehicles.map((v) => DropdownMenuItem(
-                              value: v.id,
-                              child: Text(v.name),
-                            )),
-                        const DropdownMenuItem(
-                            value: null, child: Text('Nessun veicolo')),
-                      ],
-                      onChanged: (id) {
-                        setSheet(() {
-                          selectedVehicle = id == null
-                              ? null
-                              : vehicles.firstWhere((v) => v.id == id);
-                          odometerCtrl.text =
-                              selectedVehicle?.lastOdometerKm?.toString() ?? '';
-                          if (station == null && selectedVehicle != null) {
-                            selectedFuel = selectedVehicle!.fuelType;
-                          }
-                        });
-                      },
-                    ),
-                    const SizedBox(height: 16),
                   ],
-                  if (needsOdometer) ...[
-                    _label('Chilometraggio attuale'),
-                    const SizedBox(height: 6),
-                    TextFormField(
-                      controller: odometerCtrl,
-                      decoration: _sheetInputDecoration(hint: 'es. 54200'),
-                      keyboardType: TextInputType.number,
-                      style: GoogleFonts.poppins(fontSize: 13),
-                      onChanged: (_) => setSheet(() {}),
-                    ),
-                    const SizedBox(height: 16),
-                  ],
-                  _label('Carburante'),
-                  const SizedBox(height: 6),
-                  DropdownButtonFormField<String>(
-                    value: selectedFuel,
-                    decoration: _sheetInputDecoration(),
-                    style: GoogleFonts.poppins(
-                        fontSize: 13, color: AppTheme.textPrimaryColor),
-                    items: (station != null
-                            ? station.prices.keys
-                            : AppConstants.fuelTypes)
-                        .map((k) => DropdownMenuItem(value: k, child: Text(k)))
-                        .toList(),
-                    onChanged: (v) {
-                      if (v != null) setSheet(() => selectedFuel = v);
-                    },
-                  ),
-                  const SizedBox(height: 16),
-                  if (station == null) ...[
-                    _label('Prezzo al litro'),
-                    const SizedBox(height: 6),
-                    TextFormField(
-                      controller: priceCtrl,
-                      decoration: _sheetInputDecoration(hint: 'es. 1.899'),
-                      keyboardType:
-                          const TextInputType.numberWithOptions(decimal: true),
-                      style: GoogleFonts.poppins(fontSize: 13),
-                      onChanged: (_) => setSheet(() {}),
-                    ),
-                    const SizedBox(height: 16),
-                  ],
-                  _label('Litri riforniti'),
-                  const SizedBox(height: 6),
-                  TextFormField(
-                    controller: litersCtrl,
-                    decoration: _sheetInputDecoration(hint: 'es. 40'),
-                    keyboardType:
-                        const TextInputType.numberWithOptions(decimal: true),
-                    style: GoogleFonts.poppins(fontSize: 13),
-                    onChanged: (_) => setSheet(() {}),
-                  ),
-                  const SizedBox(height: 16),
-                  if (price > 0) ...[
-                    _sheetRow(
-                        'Prezzo al litro', '€ ${price.toStringAsFixed(3)}'),
-                    const SizedBox(height: 4),
-                    _sheetRow('Totale stimato', '€ ${total.toStringAsFixed(2)}',
-                        bold: true),
-                    if (areaAvg > 0 && saved.abs() > 0.01) ...[
-                      const SizedBox(height: 4),
-                      _sheetRow(
-                        saved >= 0 ? 'Risparmio vs zona' : 'Extra vs zona',
-                        saved >= 0
-                            ? '+ € ${saved.toStringAsFixed(2)}'
-                            : '- € ${saved.abs().toStringAsFixed(2)}',
-                        color: saved >= 0
-                            ? const Color(0xFF4CAF50)
-                            : Colors.orange[700]!,
-                      ),
-                    ],
-                    const SizedBox(height: 20),
-                  ],
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton(
-                      onPressed: canSave
-                          ? () {
-                              final log = RefuelingLog(
-                                id: const Uuid().v4(),
-                                userId: authState.userId,
-                                stationId: station?.id ?? '',
-                                stationName: station?.name ?? '',
-                                fuelType: selectedFuel,
-                                pricePerLiter: price,
-                                liters: liters,
-                                totalCost: total,
-                                savedVsArea: saved,
-                                areaAvgPrice: areaAvg,
-                                timestamp: DateTime.now(),
-                                vehicleId: selectedVehicle?.id,
-                                odometerKm: odometerKm,
-                              );
-                              context
-                                  .read<DashboardBloc>()
-                                  .add(LogRefuelingEvent(log));
-                              if (log.vehicleId != null) {
-                                context
-                                    .read<VehicleBloc>()
-                                    .add(RefuelingLoggedEvent(log));
-                              }
-                              Navigator.pop(ctx);
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text(
-                                    'Rifornimento registrato — €${total.toStringAsFixed(2)}',
-                                    style: GoogleFonts.poppins(),
-                                  ),
-                                  behavior: SnackBarBehavior.floating,
-                                ),
-                              );
-                            }
-                          : null,
-                      child: Text(
-                        'Salva rifornimento',
-                        style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
-                      ),
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
           );
@@ -273,45 +318,54 @@ Future<void> showRefuelingSheet(
   );
 }
 
-Widget _label(String text) => Text(
-      text,
-      style:
-          GoogleFonts.poppins(fontSize: 12, color: AppTheme.textSecondaryColor),
-    );
+/// Suggerimento mostrato sotto il pulsante disattivato: dice quali campi
+/// servono per salvare (solo testo, nessuna logica di validazione).
+String _missingFieldsHint({
+  required bool needsPrice,
+  required bool needsOdometer,
+}) {
+  final fields = <String>[
+    if (needsPrice) 'il prezzo',
+    'i litri',
+    if (needsOdometer) 'il chilometraggio',
+  ];
+  final list = fields.length == 1
+      ? fields.first
+      : '${fields.sublist(0, fields.length - 1).join(', ')} e ${fields.last}';
+  return 'Inserisci $list per salvare.';
+}
 
-InputDecoration _sheetInputDecoration({String? hint}) => InputDecoration(
+InputDecoration _fieldDecoration({
+  required String label,
+  required IconData icon,
+  String? hint,
+  String? suffix,
+}) =>
+    InputDecoration(
+      labelText: label,
       hintText: hint,
-      hintStyle: GoogleFonts.poppins(fontSize: 13, color: AppTheme.borderColor),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      filled: true,
-      fillColor: AppTheme.backgroundColor,
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(8),
-        borderSide: const BorderSide(color: AppTheme.borderColor),
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(8),
-        borderSide: const BorderSide(color: AppTheme.borderColor),
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(8),
-        borderSide: const BorderSide(color: AppTheme.primaryColor, width: 1.5),
-      ),
+      suffixText: suffix,
+      prefixIcon: Icon(icon, size: 20),
     );
 
 Widget _sheetRow(String label, String value,
     {bool bold = false, Color? color}) {
   return Row(
-    mainAxisAlignment: MainAxisAlignment.spaceBetween,
     children: [
-      Text(label,
-          style: GoogleFonts.poppins(
-              fontSize: 13, color: AppTheme.textSecondaryColor)),
+      Expanded(
+        child: Text(
+          label,
+          style: bold
+              ? AppText.bodyStrong.copyWith(fontSize: 14)
+              : AppText.caption,
+        ),
+      ),
+      const SizedBox(width: AppSpace.sm),
       Text(
         value,
-        style: GoogleFonts.poppins(
-          fontSize: 13,
-          fontWeight: bold ? FontWeight.w700 : FontWeight.w500,
+        style: AppText.numeric.copyWith(
+          fontSize: bold ? 16 : 14,
+          fontWeight: bold ? FontWeight.w800 : FontWeight.w600,
           color: color ?? AppTheme.textPrimaryColor,
         ),
       ),

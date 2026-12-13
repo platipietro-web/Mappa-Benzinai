@@ -1,7 +1,7 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:google_fonts/google_fonts.dart';
-import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
 
 import 'package:mappa_prezzi_benzina/domain/entities/refueling_log.dart';
@@ -14,6 +14,63 @@ import 'package:mappa_prezzi_benzina/features/vehicles/vehicles_screen.dart'
 import 'package:mappa_prezzi_benzina/presentation/bloc/auth_bloc.dart';
 import 'package:mappa_prezzi_benzina/presentation/theme/app_theme.dart';
 import 'package:mappa_prezzi_benzina/presentation/widgets/refueling_sheet.dart';
+import 'package:mappa_prezzi_benzina/presentation/widgets/ui/app_ui.dart';
+
+// ─── Formattazione locale (solo presentazione) ──────────────────────────────
+
+const List<String> _mesi = [
+  'gen', 'feb', 'mar', 'apr', 'mag', 'giu',
+  'lug', 'ago', 'set', 'ott', 'nov', 'dic',
+];
+
+/// Data breve all'italiana: "12 dic 2026" (o "12 dic" senza anno).
+String _itDate(DateTime d, {bool withYear = true}) =>
+    '${d.day} ${_mesi[d.month - 1]}${withYear ? ' ${d.year}' : ''}';
+
+/// Intero con separatore delle migliaia all'italiana: 123456 → "123.456".
+String _thousands(int value) {
+  final digits = value.abs().toString();
+  final buf = StringBuffer(value < 0 ? '−' : '');
+  for (var i = 0; i < digits.length; i++) {
+    if (i > 0 && (digits.length - i) % 3 == 0) buf.write('.');
+    buf.write(digits[i]);
+  }
+  return buf.toString();
+}
+
+/// Importo compatto per i riquadri statistici: senza centesimi sopra i 1.000 €
+/// (il dettaglio al centesimo resta nella card "Costi totali").
+String _compactMoney(double value) =>
+    AppFormat.money(value, decimals: value.abs() >= 1000 ? 0 : 2);
+
+IconData _categoryIcon(VehicleCostCategory c) {
+  switch (c) {
+    case VehicleCostCategory.insurance:
+      return Icons.verified_user_rounded;
+    case VehicleCostCategory.roadTax:
+      return Icons.account_balance_rounded;
+    case VehicleCostCategory.maintenance:
+      return Icons.build_rounded;
+    case VehicleCostCategory.other:
+      return Icons.more_horiz_rounded;
+  }
+}
+
+Color _categoryColor(VehicleCostCategory c) {
+  switch (c) {
+    case VehicleCostCategory.insurance:
+      return AppTheme.successColor;
+    case VehicleCostCategory.roadTax:
+      return AppTheme.warningColor;
+    case VehicleCostCategory.maintenance:
+      return AppTheme.ink;
+    case VehicleCostCategory.other:
+      return AppTheme.textTertiaryColor;
+  }
+}
+
+/// Larghezza massima dei contenuti su schermi larghi (web/desktop).
+const double _maxContentWidth = 720;
 
 class VehicleDetailPage extends StatelessWidget {
   final String vehicleId;
@@ -26,8 +83,14 @@ class VehicleDetailPage extends StatelessWidget {
         final vehicle = state.vehicleById(vehicleId);
         if (vehicle == null) {
           return Scaffold(
+            backgroundColor: AppTheme.backgroundColor,
             appBar: AppBar(),
-            body: const Center(child: Text('Auto non trovata')),
+            body: const EmptyState(
+              icon: Icons.directions_car_filled_rounded,
+              title: 'Auto non trovata',
+              message: 'Potrebbe essere stata eliminata. '
+                  'Torna indietro per vedere le tue auto.',
+            ),
           );
         }
 
@@ -38,90 +101,114 @@ class VehicleDetailPage extends StatelessWidget {
         return Scaffold(
           backgroundColor: AppTheme.backgroundColor,
           appBar: AppBar(
-            backgroundColor: AppTheme.surfaceColor,
-            elevation: 0,
             leading: IconButton(
-              icon: const Icon(Icons.arrow_back_rounded,
-                  color: AppTheme.textPrimaryColor),
+              tooltip: 'Indietro',
+              icon: const Icon(Icons.arrow_back_rounded),
               onPressed: () => Navigator.pop(context),
             ),
-            title: Text(vehicle.name,
-                style: GoogleFonts.poppins(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w600,
-                    color: AppTheme.textPrimaryColor)),
             actions: [
-              PopupMenuButton<String>(
-                onSelected: (value) {
-                  if (value == 'edit') {
-                    showVehicleFormSheet(context, existing: vehicle);
-                  } else if (value == 'delete') {
-                    _confirmDelete(context, vehicle);
-                  }
-                },
-                itemBuilder: (_) => const [
-                  PopupMenuItem(value: 'edit', child: Text('Modifica')),
-                  PopupMenuItem(value: 'delete', child: Text('Elimina')),
-                ],
+              IconButton(
+                tooltip: 'Modifica auto',
+                icon: const Icon(Icons.edit_rounded),
+                onPressed: () =>
+                    showVehicleFormSheet(context, existing: vehicle),
               ),
+              IconButton(
+                tooltip: 'Elimina auto',
+                icon: const Icon(Icons.delete_outline_rounded,
+                    color: AppTheme.errorColor),
+                onPressed: () => _confirmDelete(context, vehicle),
+              ),
+              const SizedBox(width: AppSpace.xs),
             ],
           ),
-          floatingActionButton: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              FloatingActionButton.extended(
-                heroTag: 'add_cost',
-                onPressed: () => _showCostEntryForm(context, vehicle),
-                icon: const Icon(Icons.receipt_long_rounded),
-                label: Text('Spesa',
-                    style: GoogleFonts.poppins(fontWeight: FontWeight.w600)),
-                backgroundColor: AppTheme.textSecondaryColor,
-              ),
-              const SizedBox(width: 12),
-              FloatingActionButton.extended(
-                heroTag: 'add_refuel',
-                onPressed: () =>
-                    showRefuelingSheet(context, initialVehicle: vehicle),
-                icon: const Icon(Icons.local_gas_station_rounded),
-                label: Text('Rifornimento',
-                    style: GoogleFonts.poppins(fontWeight: FontWeight.w600)),
-              ),
-            ],
+          // Azioni principali fisse in basso, raggiungibili con il pollice.
+          bottomNavigationBar: _DetailActionBar(
+            onAddCost: () => _showCostEntryForm(context, vehicle),
+            onAddRefuel: () =>
+                showRefuelingSheet(context, initialVehicle: vehicle),
           ),
           body: state.isDetailLoading
-              ? const Center(child: CircularProgressIndicator())
-              : SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(20, 20, 20, 100),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _kpiRow(stats),
-                      const SizedBox(height: 24),
-                      _sectionTitle('Costi totali'),
-                      const SizedBox(height: 12),
-                      _costBreakdown(stats),
-                      const SizedBox(height: 24),
-                      _sectionTitle('Consumo reale'),
-                      const SizedBox(height: 12),
-                      _consumptionSection(stats),
-                      const SizedBox(height: 24),
-                      _sectionTitle('Rifornimenti'),
-                      const SizedBox(height: 12),
-                      if (fuelLogs.isEmpty)
-                        _emptyText('Nessun rifornimento registrato.')
-                      else
-                        ...fuelLogs.map((log) => _fuelLogTile(log)),
-                      const SizedBox(height: 24),
-                      _sectionTitle('Spese'),
-                      const SizedBox(height: 12),
-                      if (costEntries.isEmpty)
-                        _emptyText('Nessuna spesa registrata.')
-                      else
-                        ...costEntries.map(
-                          (e) => _costEntryTile(context, e),
+              ? const _DetailSkeleton()
+              : LayoutBuilder(
+                  builder: (context, constraints) {
+                    final hPad = math.max(
+                      AppSpace.page,
+                      (constraints.maxWidth - _maxContentWidth) / 2,
+                    );
+                    return ListView(
+                      padding: EdgeInsets.fromLTRB(
+                          hPad, AppSpace.xxs, hPad, AppSpace.xl),
+                      children: [
+                        _VehicleHero(vehicle: vehicle),
+                        const SizedBox(height: AppSpace.md),
+                        _statGrid(vehicle, stats),
+                        const SizedBox(height: 28),
+                        const SectionHeader(
+                          title: 'Costi totali',
+                          subtitle: 'Carburante e spese della tua auto',
                         ),
-                    ],
-                  ),
+                        _costBreakdown(stats),
+                        const SizedBox(height: 28),
+                        const SectionHeader(
+                          title: 'Consumo reale',
+                          subtitle: "Tra un rifornimento e l'altro, in base ai km",
+                        ),
+                        _consumptionSection(stats),
+                        const SizedBox(height: 28),
+                        SectionHeader(
+                          title: 'Rifornimenti',
+                          subtitle: fuelLogs.isEmpty
+                              ? null
+                              : fuelLogs.length == 1
+                                  ? '1 registrato'
+                                  : '${fuelLogs.length} registrati',
+                        ),
+                        if (fuelLogs.isEmpty)
+                          const _EmptySectionCard(
+                            icon: Icons.local_gas_station_rounded,
+                            title: 'Nessun rifornimento registrato',
+                            message: 'Tocca "Rifornimento" qui sotto per '
+                                'registrare il primo pieno.',
+                          )
+                        else
+                          _ListCard(
+                            children: [
+                              for (final log in fuelLogs)
+                                _FuelLogRow(log: log),
+                            ],
+                          ),
+                        const SizedBox(height: 28),
+                        SectionHeader(
+                          title: 'Spese',
+                          subtitle: costEntries.isEmpty
+                              ? null
+                              : costEntries.length == 1
+                                  ? '1 registrata'
+                                  : '${costEntries.length} registrate',
+                        ),
+                        if (costEntries.isEmpty)
+                          const _EmptySectionCard(
+                            icon: Icons.receipt_long_rounded,
+                            title: 'Nessuna spesa registrata',
+                            message: 'Aggiungi assicurazione, bollo o '
+                                'manutenzione con "Spesa".',
+                          )
+                        else
+                          _ListCard(
+                            children: [
+                              for (final e in costEntries)
+                                _CostEntryRow(
+                                  entry: e,
+                                  onDelete: () => context
+                                      .read<VehicleBloc>()
+                                      .add(DeleteCostEntryEvent(e)),
+                                ),
+                            ],
+                          ),
+                      ],
+                    );
+                  },
                 ),
         );
       },
@@ -132,21 +219,23 @@ class VehicleDetailPage extends StatelessWidget {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('Elimina auto',
-            style: GoogleFonts.poppins(fontWeight: FontWeight.w600)),
+        icon: const Icon(Icons.delete_outline_rounded,
+            color: AppTheme.errorColor, size: 28),
+        title: const Text('Elimina auto'),
         content: Text(
           'Vuoi eliminare "${vehicle.name}"? Rifornimenti e spese collegati '
           'non verranno eliminati dallo storico generale.',
-          style: GoogleFonts.poppins(fontSize: 14),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
             child: const Text('Annulla'),
           ),
-          ElevatedButton(
-            style:
-                ElevatedButton.styleFrom(backgroundColor: AppTheme.errorColor),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: AppTheme.errorColor,
+              minimumSize: const Size(96, 44),
+            ),
             onPressed: () {
               Navigator.pop(ctx);
               Navigator.pop(context);
@@ -163,10 +252,7 @@ class VehicleDetailPage extends StatelessWidget {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: AppTheme.surfaceColor,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
+      useSafeArea: true,
       builder: (_) => BlocProvider.value(
         value: context.read<VehicleBloc>(),
         child: _CostEntryFormSheet(vehicle: vehicle),
@@ -174,263 +260,790 @@ class VehicleDetailPage extends StatelessWidget {
     );
   }
 
-  // ─── Sections ──────────────────────────────────────────────────────────────
+  // ─── Sezioni ───────────────────────────────────────────────────────────────
 
-  Widget _kpiRow(VehicleStats stats) {
-    return Row(
+  Widget _statGrid(Vehicle vehicle, VehicleStats stats) {
+    final avg = stats.averageConsumptionL100km;
+    final declared = vehicle.declaredConsumptionL100km;
+    return _StatGrid(
       children: [
-        Expanded(
-          child: _kpiCard(
-            icon: Icons.local_gas_station_rounded,
-            label: 'Rifornimenti',
-            value: '${stats.refuelingCount}',
-            color: AppTheme.primaryColor,
-          ),
+        StatTile(
+          icon: Icons.speed_rounded,
+          label: 'Consumo medio\nL/100 km',
+          value: avg != null ? AppFormat.decimal(avg) : '—',
+          color: AppTheme.primaryColor,
+          caption:
+              declared != null ? 'Dichiarato ${AppFormat.decimal(declared)}' : null,
         ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: _kpiCard(
-            icon: Icons.speed_rounded,
-            label: 'Consumo medio',
-            value: stats.averageConsumptionL100km != null
-                ? '${stats.averageConsumptionL100km!.toStringAsFixed(1)} L/100km'
-                : '—',
-            color: Colors.blue[600]!,
-          ),
+        StatTile(
+          icon: Icons.account_balance_wallet_rounded,
+          label: 'Spesa totale',
+          value: _compactMoney(stats.totalCost),
+          color: AppTheme.warningColor,
         ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: _kpiCard(
-            icon: Icons.euro_rounded,
-            label: 'Costo totale',
-            value: '€ ${stats.totalCost.toStringAsFixed(0)}',
-            color: Colors.orange[700]!,
-          ),
+        StatTile(
+          icon: Icons.local_gas_station_rounded,
+          label: 'Rifornimenti',
+          value: '${stats.refuelingCount}',
+          color: AppTheme.successColor,
+        ),
+        StatTile(
+          icon: Icons.water_drop_rounded,
+          label: 'Litri acquistati',
+          value: '${AppFormat.decimal(stats.totalLitersPurchased)} L',
+          color: AppTheme.fuelColor(vehicle.fuelType),
         ),
       ],
-    );
-  }
-
-  Widget _kpiCard({
-    required IconData icon,
-    required String label,
-    required String value,
-    required Color color,
-  }) {
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 10),
-      decoration: BoxDecoration(
-        color: AppTheme.surfaceColor,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppTheme.borderColor),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, color: color, size: 20),
-          const SizedBox(height: 8),
-          Text(
-            value,
-            style: GoogleFonts.poppins(
-                fontSize: 14, fontWeight: FontWeight.bold, color: color),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            label,
-            style: GoogleFonts.poppins(
-                fontSize: 10, color: AppTheme.textSecondaryColor),
-          ),
-        ],
-      ),
     );
   }
 
   Widget _costBreakdown(VehicleStats stats) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppTheme.surfaceColor,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppTheme.borderColor),
-      ),
+    final items = [
+      _CostItem('Carburante', stats.fuelCost,
+          Icons.local_gas_station_rounded, AppTheme.primaryColor),
+      _CostItem('Assicurazione', stats.insuranceCost,
+          _categoryIcon(VehicleCostCategory.insurance),
+          _categoryColor(VehicleCostCategory.insurance)),
+      _CostItem('Bollo', stats.roadTaxCost,
+          _categoryIcon(VehicleCostCategory.roadTax),
+          _categoryColor(VehicleCostCategory.roadTax)),
+      _CostItem('Manutenzione', stats.maintenanceCost,
+          _categoryIcon(VehicleCostCategory.maintenance),
+          _categoryColor(VehicleCostCategory.maintenance)),
+      _CostItem('Altro', stats.otherCost,
+          _categoryIcon(VehicleCostCategory.other),
+          _categoryColor(VehicleCostCategory.other)),
+    ];
+    final total = stats.totalCost;
+    return AppCard(
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _costRow('Carburante', stats.fuelCost),
-          const SizedBox(height: 8),
-          _costRow('Assicurazione', stats.insuranceCost),
-          const SizedBox(height: 8),
-          _costRow('Bollo', stats.roadTaxCost),
-          const SizedBox(height: 8),
-          _costRow('Manutenzione', stats.maintenanceCost),
-          const SizedBox(height: 8),
-          _costRow('Altro', stats.otherCost),
-          const Divider(height: 20, color: AppTheme.borderColor),
-          _costRow('Totale', stats.totalCost, bold: true),
+          if (total > 0) ...[
+            _CostBar(items: items, total: total),
+            const SizedBox(height: AppSpace.sm),
+          ],
+          for (final item in items) _CostRow(item: item),
+          const Divider(height: AppSpace.xl),
+          Row(
+            children: [
+              Expanded(child: Text('Totale', style: AppText.titleSmall)),
+              Text(
+                AppFormat.money(total),
+                style: AppText.priceLarge.copyWith(fontSize: 20),
+              ),
+            ],
+          ),
         ],
       ),
-    );
-  }
-
-  Widget _costRow(String label, double amount, {bool bold = false}) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Text(label,
-            style: GoogleFonts.poppins(
-              fontSize: 13,
-              fontWeight: bold ? FontWeight.w700 : FontWeight.w400,
-              color: AppTheme.textSecondaryColor,
-            )),
-        Text('€ ${amount.toStringAsFixed(2)}',
-            style: GoogleFonts.poppins(
-              fontSize: 13,
-              fontWeight: bold ? FontWeight.w700 : FontWeight.w600,
-              color: AppTheme.textPrimaryColor,
-            )),
-      ],
     );
   }
 
   Widget _consumptionSection(VehicleStats stats) {
     if (stats.consumptionHistory.isEmpty) {
-      return _emptyText(
-          'Registra almeno due rifornimenti con chilometraggio per calcolare il consumo reale.');
+      return const InfoBanner(
+        tone: Tone.neutral,
+        icon: Icons.speed_rounded,
+        message: 'Registra almeno due rifornimenti con chilometraggio per '
+            'calcolare il consumo reale.',
+      );
     }
-    return Container(
-      decoration: BoxDecoration(
-        color: AppTheme.surfaceColor,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppTheme.borderColor),
-      ),
-      child: Column(
-        children: stats.consumptionHistory.reversed.map((s) {
-          return Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            decoration: const BoxDecoration(
-              border: Border(bottom: BorderSide(color: AppTheme.borderColor)),
-            ),
+    return _ListCard(
+      children: [
+        for (final s in stats.consumptionHistory.reversed)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: AppSpace.sm),
             child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  '${DateFormat('dd/MM/yy').format(s.fromDate)} → ${DateFormat('dd/MM/yy').format(s.toDate)}',
-                  style: GoogleFonts.poppins(
-                      fontSize: 12, color: AppTheme.textSecondaryColor),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${_itDate(s.fromDate, withYear: false)} → '
+                        '${_itDate(s.toDate)}',
+                        style: AppText.bodyStrong.copyWith(fontSize: 14),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${_thousands(s.distanceKm.round())} km percorsi',
+                        style: AppText.caption.copyWith(
+                          fontFeatures: AppText.numeric.fontFeatures,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-                Text(
-                  '${s.consumptionL100km.toStringAsFixed(1)} L/100km · ${s.distanceKm.toStringAsFixed(0)} km',
-                  style: GoogleFonts.poppins(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: AppTheme.textPrimaryColor),
-                ),
-              ],
-            ),
-          );
-        }).toList(),
-      ),
-    );
-  }
-
-  Widget _fuelLogTile(RefuelingLog log) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: AppTheme.surfaceColor,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppTheme.borderColor),
-      ),
-      child: Row(
-        children: [
-          const Icon(Icons.local_gas_station_rounded,
-              size: 18, color: AppTheme.primaryColor),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '${log.liters.toStringAsFixed(1)} L · €${log.totalCost.toStringAsFixed(2)}',
-                  style: GoogleFonts.poppins(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: AppTheme.textPrimaryColor),
-                ),
-                Text(
-                  DateFormat('dd/MM/yyyy').format(log.timestamp) +
-                      (log.odometerKm != null ? ' · ${log.odometerKm} km' : ''),
-                  style: GoogleFonts.poppins(
-                      fontSize: 11, color: AppTheme.textSecondaryColor),
+                const SizedBox(width: AppSpace.sm),
+                Text.rich(
+                  TextSpan(
+                    children: [
+                      TextSpan(text: AppFormat.decimal(s.consumptionL100km)),
+                      TextSpan(
+                        text: ' L/100 km',
+                        style: AppText.labelSmall.copyWith(
+                          color: AppTheme.textSecondaryColor,
+                        ),
+                      ),
+                    ],
+                  ),
+                  style: AppText.price.copyWith(fontSize: 16),
                 ),
               ],
             ),
           ),
-        ],
-      ),
+      ],
     );
   }
-
-  Widget _costEntryTile(BuildContext context, VehicleCostEntry entry) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: AppTheme.surfaceColor,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppTheme.borderColor),
-      ),
-      child: Row(
-        children: [
-          const Icon(Icons.receipt_long_rounded,
-              size: 18, color: AppTheme.textSecondaryColor),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '${entry.category.label} · €${entry.amount.toStringAsFixed(2)}',
-                  style: GoogleFonts.poppins(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: AppTheme.textPrimaryColor),
-                ),
-                Text(
-                  DateFormat('dd/MM/yyyy').format(entry.date),
-                  style: GoogleFonts.poppins(
-                      fontSize: 11, color: AppTheme.textSecondaryColor),
-                ),
-              ],
-            ),
-          ),
-          IconButton(
-            icon: Icon(Icons.delete_outline,
-                size: 18, color: AppTheme.errorColor.withOpacity(0.7)),
-            visualDensity: VisualDensity.compact,
-            onPressed: () => context
-                .read<VehicleBloc>()
-                .add(DeleteCostEntryEvent(entry)),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _sectionTitle(String text) => Text(
-        text,
-        style: GoogleFonts.poppins(
-            fontSize: 16, fontWeight: FontWeight.bold, color: AppTheme.textPrimaryColor),
-      );
-
-  Widget _emptyText(String text) => Text(
-        text,
-        style: GoogleFonts.poppins(
-            fontSize: 13, color: AppTheme.textSecondaryColor),
-      );
 }
 
-// ─── Add cost entry form ────────────────────────────────────────────────────
+// ─── Barra azioni in basso ──────────────────────────────────────────────────
+
+class _DetailActionBar extends StatelessWidget {
+  final VoidCallback onAddCost;
+  final VoidCallback onAddRefuel;
+
+  const _DetailActionBar({required this.onAddCost, required this.onAddRefuel});
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        color: AppTheme.surfaceColor,
+        border: Border(top: BorderSide(color: AppTheme.dividerColor)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(
+              AppSpace.page, AppSpace.sm, AppSpace.page, AppSpace.sm),
+          child: Center(
+            heightFactor: 1,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: _maxContentWidth),
+              child: Row(
+                children: [
+                  Expanded(
+                    flex: 2,
+                    child: OutlinedButton.icon(
+                      onPressed: onAddCost,
+                      icon: const Icon(Icons.receipt_long_rounded, size: 20),
+                      label: const Text('Spesa'),
+                    ),
+                  ),
+                  const SizedBox(width: AppSpace.sm),
+                  Expanded(
+                    flex: 3,
+                    child: PrimaryButton(
+                      label: 'Rifornimento',
+                      icon: Icons.local_gas_station_rounded,
+                      onPressed: onAddRefuel,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ─── Intestazione veicolo ───────────────────────────────────────────────────
+
+class _VehicleHero extends StatelessWidget {
+  final Vehicle vehicle;
+  const _VehicleHero({required this.vehicle});
+
+  @override
+  Widget build(BuildContext context) {
+    final plate = vehicle.plate;
+    final facts = <(String, String)>[
+      if (vehicle.lastOdometerKm != null)
+        ('Contachilometri', '${_thousands(vehicle.lastOdometerKm!)} km'),
+      if (vehicle.tankSizeLiters != null)
+        (
+          'Serbatoio',
+          '${AppFormat.decimal(vehicle.tankSizeLiters!, decimals: 0)} L'
+        ),
+      if (vehicle.year != null) ('Anno', '${vehicle.year}'),
+    ];
+    return Container(
+      padding: const EdgeInsets.all(AppSpace.lg),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [AppTheme.primaryColor, AppTheme.primaryDark],
+        ),
+        borderRadius: BorderRadius.circular(AppRadius.xl),
+        boxShadow: AppShadows.card,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 60,
+                height: 60,
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(AppRadius.lg),
+                ),
+                child: const Icon(Icons.directions_car_filled_rounded,
+                    color: Colors.white, size: 32),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Semantics(
+                      header: true,
+                      child: Text(
+                        vehicle.name,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppText.headline.copyWith(color: Colors.white),
+                      ),
+                    ),
+                    const SizedBox(height: AppSpace.xs),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        _FuelChip(fuel: vehicle.fuelType),
+                        if (plate != null && plate.isNotEmpty)
+                          _PlateChip(plate: plate),
+                        if (vehicle.isDefault)
+                          const _HeroBadge(
+                            icon: Icons.star_rounded,
+                            label: 'Predefinita',
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if (facts.isNotEmpty) ...[
+            const SizedBox(height: AppSpace.md),
+            Container(
+              padding: const EdgeInsets.symmetric(vertical: AppSpace.sm),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(AppRadius.md),
+              ),
+              child: IntrinsicHeight(
+                child: Row(
+                  children: [
+                    for (var i = 0; i < facts.length; i++) ...[
+                      if (i > 0)
+                        VerticalDivider(
+                          width: 1,
+                          thickness: 1,
+                          color: Colors.white.withValues(alpha: 0.2),
+                        ),
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: AppSpace.sm),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                facts[i].$1,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppText.labelSmall.copyWith(
+                                  color: Colors.white.withValues(alpha: 0.8),
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerLeft,
+                                child: Text(
+                                  facts[i].$2,
+                                  maxLines: 1,
+                                  style: AppText.numeric.copyWith(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w800,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Carburante con pallino colorato, su pillola bianca (leggibile sul blu).
+class _FuelChip extends StatelessWidget {
+  final String fuel;
+  const _FuelChip({required this.fuel});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 24,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      decoration: BoxDecoration(
+        color: AppTheme.surfaceColor,
+        borderRadius: BorderRadius.circular(AppRadius.pill),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          FuelDot(fuel: fuel),
+          const SizedBox(width: 6),
+          Text(
+            fuel,
+            style: AppText.labelSmall.copyWith(
+              color: AppTheme.textPrimaryColor,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Targa in stile "piastrina" (banda blu a sinistra, testo maiuscolo).
+class _PlateChip extends StatelessWidget {
+  final String plate;
+  const _PlateChip({required this.plate});
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: 'Targa $plate',
+      excludeSemantics: true,
+      child: Container(
+        height: 24,
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          color: AppTheme.surfaceColor,
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(color: AppTheme.borderColor),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(width: 6, color: AppTheme.primaryColor),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 7),
+              child: Center(
+                child: Text(
+                  plate.toUpperCase(),
+                  style: AppText.numeric.copyWith(
+                    fontSize: 11.5,
+                    letterSpacing: 1,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _HeroBadge extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  const _HeroBadge({required this.icon, required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 24,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.18),
+        borderRadius: BorderRadius.circular(AppRadius.pill),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: Colors.white),
+          const SizedBox(width: 4),
+          Text(label, style: AppText.labelSmall.copyWith(color: Colors.white)),
+        ],
+      ),
+    );
+  }
+}
+
+// ─── Griglia statistiche ────────────────────────────────────────────────────
+
+/// 2 colonne sul telefono, 4 su schermi larghi; riquadri della stessa altezza.
+class _StatGrid extends StatelessWidget {
+  final List<Widget> children;
+  const _StatGrid({required this.children});
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final cols = constraints.maxWidth >= 600 ? 4 : 2;
+        final rows = <Widget>[];
+        for (var i = 0; i < children.length; i += cols) {
+          if (i > 0) rows.add(const SizedBox(height: AppSpace.sm));
+          rows.add(IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var j = 0; j < cols; j++) ...[
+                  if (j > 0) const SizedBox(width: AppSpace.sm),
+                  Expanded(
+                    child: i + j < children.length
+                        ? children[i + j]
+                        : const SizedBox.shrink(),
+                  ),
+                ],
+              ],
+            ),
+          ));
+        }
+        return Column(children: rows);
+      },
+    );
+  }
+}
+
+// ─── Costi ──────────────────────────────────────────────────────────────────
+
+class _CostItem {
+  final String label;
+  final double amount;
+  final IconData icon;
+  final Color color;
+  const _CostItem(this.label, this.amount, this.icon, this.color);
+}
+
+/// Barra orizzontale con la composizione della spesa (solo visiva: gli
+/// importi sono scritti nelle righe sotto).
+class _CostBar extends StatelessWidget {
+  final List<_CostItem> items;
+  final double total;
+  const _CostBar({required this.items, required this.total});
+
+  @override
+  Widget build(BuildContext context) {
+    final parts = items.where((i) => i.amount > 0).toList();
+    return ExcludeSemantics(
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(AppRadius.pill),
+        child: SizedBox(
+          height: 10,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var k = 0; k < parts.length; k++) ...[
+                if (k > 0) const SizedBox(width: 2),
+                Expanded(
+                  flex: math.max(1, (parts[k].amount / total * 1000).round()),
+                  child: ColoredBox(color: parts[k].color),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CostRow extends StatelessWidget {
+  final _CostItem item;
+  const _CostRow({required this.item});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        children: [
+          Container(
+            width: 32,
+            height: 32,
+            decoration: BoxDecoration(
+              color: item.color.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(item.icon, size: 17, color: item.color),
+          ),
+          const SizedBox(width: AppSpace.sm),
+          Expanded(child: Text(item.label, style: AppText.body)),
+          Text(
+            AppFormat.money(item.amount),
+            style: AppText.numeric.copyWith(
+              fontSize: 14.5,
+              color: item.amount > 0
+                  ? AppTheme.textPrimaryColor
+                  : AppTheme.textTertiaryColor,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ─── Liste (rifornimenti, spese, consumi) ───────────────────────────────────
+
+/// Card bianca con righe separate da un divisore sottile.
+class _ListCard extends StatelessWidget {
+  final List<Widget> children;
+  const _ListCard({required this.children});
+
+  @override
+  Widget build(BuildContext context) {
+    return AppCard(
+      padding: const EdgeInsets.symmetric(
+          horizontal: AppSpace.md, vertical: AppSpace.xxs),
+      child: Column(
+        children: [
+          for (var i = 0; i < children.length; i++) ...[
+            if (i > 0) const Divider(),
+            children[i],
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _EmptySectionCard extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String message;
+
+  const _EmptySectionCard({
+    required this.icon,
+    required this.title,
+    required this.message,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return AppCard(
+      padding: EdgeInsets.zero,
+      child: EmptyState(
+        compact: true,
+        icon: icon,
+        title: title,
+        message: message,
+      ),
+    );
+  }
+}
+
+class _IconTile extends StatelessWidget {
+  final IconData icon;
+  final Color color;
+  const _IconTile({required this.icon, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 40,
+      height: 40,
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(AppRadius.sm),
+      ),
+      child: Icon(icon, size: 20, color: color),
+    );
+  }
+}
+
+class _FuelLogRow extends StatelessWidget {
+  final RefuelingLog log;
+  const _FuelLogRow({required this.log});
+
+  @override
+  Widget build(BuildContext context) {
+    final details = '${AppFormat.decimal(log.liters)} L · '
+        '${AppFormat.euroPerLiter(log.pricePerLiter)}/L';
+    final station = log.stationName.trim();
+    final extra = [
+      if (log.odometerKm != null) '${_thousands(log.odometerKm!)} km',
+      if (station.isNotEmpty) station,
+    ].join(' · ');
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppSpace.sm),
+      child: Row(
+        children: [
+          _IconTile(
+            icon: Icons.local_gas_station_rounded,
+            color: AppTheme.fuelColor(log.fuelType),
+          ),
+          const SizedBox(width: AppSpace.sm),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(_itDate(log.timestamp), style: AppText.bodyStrong),
+                const SizedBox(height: 2),
+                Text(
+                  details,
+                  style: AppText.caption.copyWith(
+                    fontFeatures: AppText.numeric.fontFeatures,
+                  ),
+                ),
+                if (extra.isNotEmpty)
+                  Text(
+                    extra,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppText.caption.copyWith(
+                      color: AppTheme.textTertiaryColor,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(width: AppSpace.sm),
+          Text(
+            AppFormat.money(log.totalCost),
+            style: AppText.price.copyWith(fontSize: 16),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CostEntryRow extends StatelessWidget {
+  final VehicleCostEntry entry;
+  final VoidCallback onDelete;
+  const _CostEntryRow({required this.entry, required this.onDelete});
+
+  @override
+  Widget build(BuildContext context) {
+    final note = entry.note;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        children: [
+          _IconTile(
+            icon: _categoryIcon(entry.category),
+            color: _categoryColor(entry.category),
+          ),
+          const SizedBox(width: AppSpace.sm),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(entry.category.label, style: AppText.bodyStrong),
+                const SizedBox(height: 2),
+                Text(
+                  note != null && note.isNotEmpty
+                      ? '${_itDate(entry.date)} · $note'
+                      : _itDate(entry.date),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppText.caption,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: AppSpace.xs),
+          Text(
+            AppFormat.money(entry.amount),
+            style: AppText.price.copyWith(fontSize: 16),
+          ),
+          IconButton(
+            tooltip: 'Elimina spesa',
+            icon: const Icon(Icons.delete_outline_rounded,
+                size: 20, color: AppTheme.errorColor),
+            onPressed: onDelete,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ─── Caricamento ────────────────────────────────────────────────────────────
+
+class _DetailSkeleton extends StatelessWidget {
+  const _DetailSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: "Caricamento dei dati dell'auto",
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final hPad = math.max(
+            AppSpace.page,
+            (constraints.maxWidth - _maxContentWidth) / 2,
+          );
+          return ListView(
+            physics: const NeverScrollableScrollPhysics(),
+            padding: EdgeInsets.fromLTRB(hPad, AppSpace.xxs, hPad, AppSpace.xl),
+            children: const [
+              Shimmer(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SkeletonBox(height: 160, radius: AppRadius.xl),
+                    SizedBox(height: AppSpace.md),
+                    Row(
+                      children: [
+                        Expanded(
+                            child: SkeletonBox(height: 110, radius: AppRadius.lg)),
+                        SizedBox(width: AppSpace.sm),
+                        Expanded(
+                            child: SkeletonBox(height: 110, radius: AppRadius.lg)),
+                      ],
+                    ),
+                    SizedBox(height: AppSpace.sm),
+                    Row(
+                      children: [
+                        Expanded(
+                            child: SkeletonBox(height: 110, radius: AppRadius.lg)),
+                        SizedBox(width: AppSpace.sm),
+                        Expanded(
+                            child: SkeletonBox(height: 110, radius: AppRadius.lg)),
+                      ],
+                    ),
+                    SizedBox(height: 28),
+                    SkeletonBox(width: 140, height: 18),
+                    SizedBox(height: AppSpace.sm),
+                    SkeletonBox(height: 220, radius: AppRadius.lg),
+                  ],
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+// ─── Form nuova spesa ───────────────────────────────────────────────────────
 
 class _CostEntryFormSheet extends StatefulWidget {
   final Vehicle vehicle;
@@ -487,71 +1100,106 @@ class _CostEntryFormSheetState extends State<_CostEntryFormSheet> {
   Widget build(BuildContext context) {
     return Padding(
       padding: EdgeInsets.only(
-        left: 24,
-        right: 24,
-        top: 24,
-        bottom: MediaQuery.of(context).viewInsets.bottom + 24,
+        bottom: MediaQuery.of(context).viewInsets.bottom,
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Nuova spesa · ${widget.vehicle.name}',
-            style: GoogleFonts.poppins(
-                fontSize: 16, fontWeight: FontWeight.w700, color: AppTheme.textPrimaryColor),
+      child: SafeArea(
+        top: false,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SheetHeader(
+                title: 'Nuova spesa',
+                subtitle: widget.vehicle.name,
+                onClose: () => Navigator.pop(context),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                    AppSpace.page, AppSpace.xs, AppSpace.page, AppSpace.lg),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Categoria',
+                      style: AppText.label
+                          .copyWith(color: AppTheme.textSecondaryColor),
+                    ),
+                    const SizedBox(height: AppSpace.xs),
+                    Wrap(
+                      spacing: AppSpace.xs,
+                      runSpacing: AppSpace.xs,
+                      children: [
+                        for (final c in VehicleCostCategory.values)
+                          ChoiceChip(
+                            // Selezionato: spunta al posto dell'icona (non
+                            // solo colore).
+                            showCheckmark: false,
+                            avatar: Icon(
+                              _category == c
+                                  ? Icons.check_rounded
+                                  : _categoryIcon(c),
+                              size: 18,
+                              color: _category == c
+                                  ? AppTheme.primaryColor
+                                  : _categoryColor(c),
+                            ),
+                            label: Text(c.label),
+                            selected: _category == c,
+                            onSelected: (_) => setState(() => _category = c),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: AppSpace.lg),
+                    TextFormField(
+                      controller: _amountCtrl,
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      style: AppText.bodyStrong.copyWith(
+                        fontFeatures: AppText.numeric.fontFeatures,
+                      ),
+                      decoration: const InputDecoration(
+                        labelText: 'Importo',
+                        hintText: 'es. 350',
+                        prefixIcon: Icon(Icons.euro_rounded),
+                        suffixText: '€',
+                      ),
+                    ),
+                    const SizedBox(height: AppSpace.sm),
+                    InkWell(
+                      onTap: _pickDate,
+                      borderRadius: BorderRadius.circular(AppRadius.md),
+                      child: InputDecorator(
+                        decoration: const InputDecoration(
+                          labelText: 'Data',
+                          prefixIcon: Icon(Icons.event_rounded),
+                          suffixIcon: Icon(Icons.expand_more_rounded),
+                        ),
+                        child: Text(_itDate(_date), style: AppText.body),
+                      ),
+                    ),
+                    const SizedBox(height: AppSpace.sm),
+                    TextFormField(
+                      controller: _noteCtrl,
+                      textCapitalization: TextCapitalization.sentences,
+                      decoration: const InputDecoration(
+                        labelText: 'Nota (opzionale)',
+                        hintText: 'es. Tagliando 40.000 km',
+                        prefixIcon: Icon(Icons.notes_rounded),
+                      ),
+                    ),
+                    const SizedBox(height: AppSpace.xl),
+                    PrimaryButton(
+                      label: 'Salva spesa',
+                      icon: Icons.check_rounded,
+                      onPressed: _save,
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 16),
-          Text('Categoria',
-              style: GoogleFonts.poppins(fontSize: 12, color: AppTheme.textSecondaryColor)),
-          const SizedBox(height: 6),
-          DropdownButtonFormField<VehicleCostCategory>(
-            value: _category,
-            items: VehicleCostCategory.values
-                .map((c) => DropdownMenuItem(value: c, child: Text(c.label)))
-                .toList(),
-            onChanged: (c) {
-              if (c != null) setState(() => _category = c);
-            },
-          ),
-          const SizedBox(height: 12),
-          Text('Importo (€)',
-              style: GoogleFonts.poppins(fontSize: 12, color: AppTheme.textSecondaryColor)),
-          const SizedBox(height: 6),
-          TextFormField(
-            controller: _amountCtrl,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: const InputDecoration(hintText: 'es. 350'),
-          ),
-          const SizedBox(height: 12),
-          Text('Data',
-              style: GoogleFonts.poppins(fontSize: 12, color: AppTheme.textSecondaryColor)),
-          const SizedBox(height: 6),
-          InkWell(
-            onTap: _pickDate,
-            child: InputDecorator(
-              decoration: const InputDecoration(),
-              child: Text(DateFormat('dd/MM/yyyy').format(_date)),
-            ),
-          ),
-          const SizedBox(height: 12),
-          Text('Nota (opzionale)',
-              style: GoogleFonts.poppins(fontSize: 12, color: AppTheme.textSecondaryColor)),
-          const SizedBox(height: 6),
-          TextFormField(
-            controller: _noteCtrl,
-            decoration: const InputDecoration(hintText: 'es. Tagliando 40.000 km'),
-          ),
-          const SizedBox(height: 20),
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton(
-              onPressed: _save,
-              child: Text('Salva spesa',
-                  style: GoogleFonts.poppins(fontWeight: FontWeight.w600)),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }

@@ -9,7 +9,10 @@ bool isPriceStale(DateTime? lastUpdated) {
 
 String timeAgo(DateTime dt) {
   final diff = DateTime.now().difference(dt);
+  if (diff.inMinutes < 1) return 'ora';
   if (diff.inMinutes < 60) return '${diff.inMinutes} min fa';
-  if (diff.inHours < 24) return '${diff.inHours} ore fa';
-  return '${diff.inDays} giorni fa';
+  if (diff.inHours < 24) {
+    return diff.inHours == 1 ? '1 ora fa' : '${diff.inHours} ore fa';
+  }
+  return diff.inDays == 1 ? '1 giorno fa' : '${diff.inDays} giorni fa';
 }

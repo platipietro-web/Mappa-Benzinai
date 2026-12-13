@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_map/flutter_map.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:mappa_prezzi_benzina/core/constants/app_constants.dart';
 import 'package:mappa_prezzi_benzina/core/utils/price_level.dart';
@@ -15,9 +14,23 @@ import 'package:mappa_prezzi_benzina/presentation/theme/app_theme.dart';
 import 'package:mappa_prezzi_benzina/presentation/widgets/current_location_marker.dart';
 import 'package:mappa_prezzi_benzina/presentation/widgets/station_card.dart';
 import 'package:mappa_prezzi_benzina/presentation/widgets/station_pin.dart';
+import 'package:mappa_prezzi_benzina/presentation/widgets/ui/app_ui.dart';
 
 const _kDesktopBreakpoint = 768.0;
-const _kCardSpacing = 10.0;
+const _kCardSpacing = 12.0;
+
+/// Altezza del pannello con la lista su mobile (senza inset di sistema).
+const _kMobilePanelHeight = 266.0;
+
+/// Carosello mobile: stesse misure della mappa principale (card 296 px,
+/// spaziatura 12, margine iniziale 16).
+const _kCarouselCardWidth = 296.0;
+const _kCarouselSpacing = 12.0;
+const _kCarouselLeadingPadding = 16.0;
+const _kCarouselItemWidth = _kCarouselCardWidth + _kCarouselSpacing;
+
+/// Larghezza della colonna lista su desktop.
+const _kDesktopListWidth = 400.0;
 
 class FavoritesPage extends StatefulWidget {
   const FavoritesPage({Key? key}) : super(key: key);
@@ -93,9 +106,9 @@ class _FavoritesPageState extends State<FavoritesPage> {
       if (!_mobileScrollController.hasClients) return;
       final index = stations.indexWhere((s) => s.id == stationId);
       if (index < 0) return;
-      const cardWidth = 290.0;
-      const leadingPadding = 12.0;
-      final target = (leadingPadding + index * cardWidth).clamp(
+      // Offset = index * passo: la card si ferma allo stesso margine
+      // sinistro della prima.
+      final target = (index * _kCarouselItemWidth).clamp(
         0.0,
         _mobileScrollController.position.maxScrollExtent,
       );
@@ -123,6 +136,17 @@ class _FavoritesPageState extends State<FavoritesPage> {
         final isDesktop =
             MediaQuery.of(context).size.width >= _kDesktopBreakpoint;
 
+        final Widget content;
+        if (favState.isLoading) {
+          content = _buildLoading(isDesktop);
+        } else if (stations.isEmpty) {
+          content = _buildEmptyList();
+        } else if (isDesktop) {
+          content = _buildDesktopLayout(context, stations, userLocation);
+        } else {
+          content = _buildMobileLayout(context, stations, userLocation);
+        }
+
         return Scaffold(
           backgroundColor: AppTheme.backgroundColor,
           body: SafeArea(
@@ -131,13 +155,7 @@ class _FavoritesPageState extends State<FavoritesPage> {
             child: Column(
               children: [
                 _buildAppBar(stations),
-                Expanded(
-                  child: favState.isLoading
-                      ? const Center(child: CircularProgressIndicator())
-                      : isDesktop
-                          ? _buildDesktopLayout(context, stations, userLocation)
-                          : _buildMobileLayout(context, stations, userLocation),
-                ),
+                Expanded(child: content),
               ],
             ),
           ),
@@ -146,55 +164,64 @@ class _FavoritesPageState extends State<FavoritesPage> {
     );
   }
 
-  // ─── AppBar ────────────────────────────────────────────────────────────────
+  // ─── Intestazione ──────────────────────────────────────────────────────────
 
   Widget _buildAppBar(List<GasStation> stations) {
     final canPop = Navigator.of(context).canPop();
-    return Container(
-      height: 56,
-      decoration: const BoxDecoration(
-        color: AppTheme.surfaceColor,
-        border: Border(bottom: BorderSide(color: AppTheme.borderColor)),
+    final count = stations.length;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        canPop ? AppSpace.xs : AppSpace.page,
+        AppSpace.sm,
+        AppSpace.page,
+        AppSpace.sm,
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Row(
         children: [
-          if (canPop)
+          if (canPop) ...[
             IconButton(
-              icon: const Icon(Icons.arrow_back_rounded,
-                  color: AppTheme.textPrimaryColor, size: 20),
+              tooltip: 'Indietro',
+              icon: const Icon(Icons.arrow_back_rounded),
               onPressed: () => Navigator.pop(context),
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
             ),
-          const Icon(Icons.favorite_rounded, color: Colors.red, size: 20),
-          const SizedBox(width: 10),
-          Text(
-            'Preferiti',
-            style: GoogleFonts.poppins(
-              fontSize: 15,
-              fontWeight: FontWeight.bold,
-              color: AppTheme.textPrimaryColor,
+            const SizedBox(width: AppSpace.xxs),
+          ],
+          Expanded(
+            child: Semantics(
+              header: true,
+              child: Text('Preferiti', style: AppText.headline),
             ),
           ),
-          if (stations.isNotEmpty) ...[
-            const SizedBox(width: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-              decoration: BoxDecoration(
-                color: Colors.red.withOpacity(0.1),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Text(
-                '${stations.length}',
-                style: GoogleFonts.poppins(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: Colors.red,
+          if (count > 0)
+            Semantics(
+              label: count == 1
+                  ? '1 stazione preferita'
+                  : '$count stazioni preferite',
+              excludeSemantics: true,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpace.sm, vertical: 6),
+                decoration: BoxDecoration(
+                  color: AppTheme.favoriteColor.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(AppRadius.pill),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.favorite_rounded,
+                        size: 16, color: AppTheme.favoriteColor),
+                    const SizedBox(width: 6),
+                    Text(
+                      '$count',
+                      style: AppText.numeric.copyWith(
+                        fontSize: 14,
+                        color: AppTheme.favoriteColor,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
-          ],
         ],
       ),
     );
@@ -205,77 +232,72 @@ class _FavoritesPageState extends State<FavoritesPage> {
   Widget _buildDesktopLayout(BuildContext context, List<GasStation> stations,
       UserLocation? userLocation) {
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         // Lista verticale sinistra
-        Container(
-          width: 380,
-          decoration: const BoxDecoration(
-            color: AppTheme.surfaceColor,
-            border: Border(right: BorderSide(color: AppTheme.borderColor)),
-          ),
+        SizedBox(
+          width: _kDesktopListWidth,
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Container(
-                padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-                decoration: const BoxDecoration(
-                  border:
-                      Border(bottom: BorderSide(color: AppTheme.borderColor)),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.favorite_rounded,
-                        size: 14, color: Colors.red),
-                    const SizedBox(width: 8),
-                    Text(
-                      '${stations.length} stazioni preferite',
-                      style: GoogleFonts.poppins(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: AppTheme.textSecondaryColor,
-                      ),
-                    ),
-                    const Spacer(),
-                    Text(
-                      'Tap per dettaglio →',
-                      style: GoogleFonts.poppins(
-                        fontSize: 11,
-                        color: AppTheme.borderColor,
-                      ),
-                    ),
-                  ],
-                ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                    AppSpace.page, 0, AppSpace.md, AppSpace.sm),
+                child: _ListHint(count: stations.length),
               ),
               Expanded(
-                child: stations.isEmpty
-                    ? _buildEmptyList()
-                    : ListView(
-                        controller: _listScrollController,
-                        padding: const EdgeInsets.all(12),
-                        children: stations.map((station) {
-                          final isSelected = _selectedStation?.id == station.id;
-                          final key = _stationKeys.putIfAbsent(
-                              station.id, () => GlobalKey());
-                          return Padding(
-                            key: key,
-                            padding:
-                                const EdgeInsets.only(bottom: _kCardSpacing),
-                            child: _FavDesktopCard(
-                              station: station,
-                              userLocation: userLocation,
-                              isSelected: isSelected,
-                              onTap: () =>
-                                  _onCardTap(context, station, userLocation),
-                            ),
-                          );
-                        }).toList(),
+                child: ListView(
+                  controller: _listScrollController,
+                  padding: const EdgeInsets.fromLTRB(
+                      AppSpace.page, AppSpace.xxs, AppSpace.md, AppSpace.page),
+                  children: stations.map((station) {
+                    final isSelected = _selectedStation?.id == station.id;
+                    final key = _stationKeys.putIfAbsent(
+                        station.id, () => GlobalKey());
+                    return Padding(
+                      key: key,
+                      padding: const EdgeInsets.only(bottom: _kCardSpacing),
+                      child: StationCard(
+                        station: station,
+                        userLocation: userLocation,
+                        isSelected: isSelected,
+                        onTap: () =>
+                            _onCardTap(context, station, userLocation),
                       ),
+                    );
+                  }).toList(),
+                ),
               ),
             ],
           ),
         ),
 
-        // Mappa destra
-        Expanded(child: _buildMap(stations, userLocation)),
+        // Mappa destra, in una card arrotondata
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+                AppSpace.xs, 0, AppSpace.page, AppSpace.page),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(AppRadius.lg),
+                boxShadow: AppShadows.card,
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(AppRadius.lg),
+                child: Stack(
+                  children: [
+                    Positioned.fill(child: _buildMap(stations, userLocation)),
+                    const Positioned(
+                      top: AppSpace.sm,
+                      left: AppSpace.sm,
+                      child: PriceLevelLegend(),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
       ],
     );
   }
@@ -285,32 +307,42 @@ class _FavoritesPageState extends State<FavoritesPage> {
   Widget _buildMobileLayout(BuildContext context, List<GasStation> stations,
       UserLocation? userLocation) {
     final bottomInset = MediaQuery.of(context).padding.bottom;
-    final bottomSheetHeight = 280.0 + bottomInset;
+    final bottomSheetHeight = _kMobilePanelHeight + bottomInset;
 
-    return SafeArea(
-      top: true,
-      bottom: false,
-      child: Stack(
-        children: [
-          Positioned.fill(
-            bottom: bottomSheetHeight,
-            child: _buildMap(stations, userLocation),
+    return Stack(
+      children: [
+        // La mappa prosegue sotto gli angoli arrotondati del pannello.
+        Positioned.fill(
+          bottom: bottomSheetHeight - AppRadius.xl,
+          child: _buildMap(
+            stations,
+            userLocation,
+            bottomOverlap: AppRadius.xl,
           ),
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            child: _buildMobileBottomList(
-                context, stations, userLocation, bottomInset),
-          ),
-        ],
-      ),
+        ),
+        const Positioned(
+          top: AppSpace.sm,
+          left: 0,
+          right: 0,
+          child: Center(child: PriceLevelLegend(dense: true)),
+        ),
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          child: _buildMobileBottomList(
+              context, stations, userLocation, bottomInset),
+        ),
+      ],
     );
   }
 
   // ─── Mappa ─────────────────────────────────────────────────────────────────
 
-  Widget _buildMap(List<GasStation> stations, UserLocation? userLocation) {
+  /// [bottomOverlap]: parte della mappa coperta dal pannello (mobile), da
+  /// lasciare libera per pin e attribuzione.
+  Widget _buildMap(List<GasStation> stations, UserLocation? userLocation,
+      {double bottomOverlap = 0}) {
     // Con almeno un preferito, la camera si posiziona/adatta per contenere
     // tutte le stazioni salvate (non solo la prima), così si "arriva" già
     // sui benzinai preferiti invece che sulla posizione dell'utente.
@@ -319,7 +351,9 @@ class _FavoritesPageState extends State<FavoritesPage> {
             coordinates: stations
                 .map((s) => LatLng(s.latitude, s.longitude))
                 .toList(),
-            padding: const EdgeInsets.all(60),
+            // Margine extra in alto per la legenda flottante e in basso
+            // per la parte coperta dal pannello.
+            padding: EdgeInsets.fromLTRB(60, 60 + 32, 60, 60 + bottomOverlap),
             maxZoom: 15,
           )
         : null;
@@ -346,10 +380,14 @@ class _FavoritesPageState extends State<FavoritesPage> {
             evictErrorTileStrategy: EvictErrorTileStrategy.dispose,
             userAgentPackageName: 'it.mappabenzinai.app',
           ),
-          RichAttributionWidget(
-            attributions: [
-              TextSourceAttribution(AppConstants.tileAttribution),
-            ],
+          // Il padding tiene l'attribuzione visibile sopra il pannello.
+          Padding(
+            padding: EdgeInsets.only(bottom: bottomOverlap),
+            child: RichAttributionWidget(
+              attributions: [
+                TextSourceAttribution(AppConstants.tileAttribution),
+              ],
+            ),
           ),
           if (userLocation != null)
             MarkerLayer(markers: [
@@ -406,101 +444,79 @@ class _FavoritesPageState extends State<FavoritesPage> {
     }).toList();
   }
 
-  Color? _priceLevelColor(PriceLevel? level) {
-    switch (level) {
-      case PriceLevel.cheap:
-        return AppTheme.secondaryColor;
-      case PriceLevel.expensive:
-        return AppTheme.errorColor;
-      case PriceLevel.average:
-        return AppTheme.accentColor;
-      case null:
-        return null;
-    }
-  }
+  /// Stessi colori della legenda (token del tema); null → pin neutro.
+  Color? _priceLevelColor(PriceLevel? level) =>
+      level == null ? null : AppTheme.priceLevelColor(level);
 
   // ─── Lista mobile (orizzontale) ────────────────────────────────────────────
 
   Widget _buildMobileBottomList(BuildContext context, List<GasStation> stations,
       UserLocation? userLocation, double bottomInset) {
     return Container(
-      height: 280 + bottomInset,
+      height: _kMobilePanelHeight + bottomInset,
       padding: EdgeInsets.only(bottom: bottomInset),
-      decoration: BoxDecoration(
+      decoration: const BoxDecoration(
         color: AppTheme.surfaceColor,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.08),
-            blurRadius: 16,
-            offset: const Offset(0, -4),
-          ),
-        ],
+        borderRadius:
+            BorderRadius.vertical(top: Radius.circular(AppRadius.xl)),
+        boxShadow: AppShadows.sheet,
       ),
       child: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-            child: Row(
-              children: [
-                const Spacer(),
-                Container(
-                  width: 36,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: AppTheme.borderColor,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-                const Spacer(),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-            child: Row(
-              children: [
-                const Icon(Icons.favorite_rounded, size: 13, color: Colors.red),
-                const SizedBox(width: 6),
-                Text(
-                  '${stations.length} stazioni preferite',
-                  style: GoogleFonts.poppins(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: AppTheme.textSecondaryColor,
-                  ),
-                ),
-              ],
-            ),
+            padding: const EdgeInsets.fromLTRB(
+                AppSpace.page, AppSpace.md, AppSpace.page, AppSpace.xxs),
+            child: _ListHint(count: stations.length, horizontal: true),
           ),
           Expanded(
-            child: stations.isEmpty
-                ? _buildEmptyList()
-                : ListView.builder(
-                    controller: _mobileScrollController,
-                    scrollDirection: Axis.horizontal,
-                    padding: EdgeInsets.fromLTRB(12, 4, 12, 14 + bottomInset),
-                    itemCount: stations.length,
-                    itemBuilder: (context, index) {
-                      final station = stations[index];
-                      final isSelected = _selectedStation?.id == station.id;
-                      return SizedBox(
-                        width: 280,
-                        child: Padding(
-                          padding: const EdgeInsets.only(right: 10),
-                          child: StationCard(
-                            station: station,
-                            userLocation: userLocation,
-                            isSelected: isSelected,
-                            onTap: () =>
-                                _onCardTap(context, station, userLocation),
-                          ),
-                        ),
-                      );
-                    },
+            // Il passo degli elementi (_kCarouselItemWidth) è lo stesso usato
+            // in _scrollToStation.
+            child: ListView.builder(
+              controller: _mobileScrollController,
+              scrollDirection: Axis.horizontal,
+              padding: EdgeInsets.fromLTRB(_kCarouselLeadingPadding, AppSpace.xs,
+                  _kCarouselLeadingPadding - _kCarouselSpacing, 14 + bottomInset),
+              itemCount: stations.length,
+              itemBuilder: (context, index) {
+                final station = stations[index];
+                final isSelected = _selectedStation?.id == station.id;
+                return SizedBox(
+                  width: _kCarouselItemWidth,
+                  child: Padding(
+                    padding: const EdgeInsets.only(right: _kCarouselSpacing),
+                    child: StationCard(
+                      station: station,
+                      userLocation: userLocation,
+                      isSelected: isSelected,
+                      onTap: () => _onCardTap(context, station, userLocation),
+                    ),
                   ),
+                );
+              },
+            ),
           ),
         ],
+      ),
+    );
+  }
+
+  // ─── Caricamento ───────────────────────────────────────────────────────────
+
+  Widget _buildLoading(bool isDesktop) {
+    return Align(
+      alignment: Alignment.topLeft,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: isDesktop ? _kDesktopListWidth : double.infinity,
+        ),
+        child: ListView.separated(
+          physics: const NeverScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(
+              AppSpace.page, AppSpace.xxs, AppSpace.page, AppSpace.page),
+          itemCount: 3,
+          separatorBuilder: (_, __) => const SizedBox(height: _kCardSpacing),
+          itemBuilder: (_, __) => const SkeletonCard(),
+        ),
       ),
     );
   }
@@ -508,86 +524,52 @@ class _FavoritesPageState extends State<FavoritesPage> {
   // ─── Empty state ───────────────────────────────────────────────────────────
 
   Widget _buildEmptyList() {
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.favorite_border_rounded,
-              size: 32, color: AppTheme.borderColor),
-          const SizedBox(height: 8),
-          Text(
-            'Nessuna stazione preferita.\nTocca ♥ su un distributore per aggiungerlo.',
-            textAlign: TextAlign.center,
-            style: GoogleFonts.poppins(
-                fontSize: 12, color: AppTheme.textSecondaryColor),
-          ),
-        ],
-      ),
+    return const EmptyState(
+      icon: Icons.favorite_border_rounded,
+      color: AppTheme.favoriteColor,
+      title: 'Nessun preferito ancora',
+      message: 'Tocca il cuore su un distributore per aggiungerlo: '
+          'lo ritroverai qui, a portata di tap.',
     );
   }
 }
 
-// ─── Card desktop con badge "Dettaglio" ────────────────────────────────────
+// ─── Riga di aiuto sopra la lista ────────────────────────────────────────────
 
-class _FavDesktopCard extends StatelessWidget {
-  final GasStation station;
-  final UserLocation? userLocation;
-  final bool isSelected;
-  final VoidCallback onTap;
+class _ListHint extends StatelessWidget {
+  const _ListHint({required this.count, this.horizontal = false});
 
-  const _FavDesktopCard({
-    required this.station,
-    required this.userLocation,
-    required this.isSelected,
-    required this.onTap,
-  });
+  final int count;
+
+  /// true = carosello orizzontale (mobile): suggerisce anche di scorrere.
+  final bool horizontal;
 
   @override
   Widget build(BuildContext context) {
-    return Stack(
+    return Row(
       children: [
-        StationCard(
-          station: station,
-          userLocation: userLocation,
-          isSelected: isSelected,
-          onTap: onTap,
-        ),
-        Positioned(
-          bottom: 8,
-          right: 8,
-          child: GestureDetector(
-            onTap: onTap,
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 200),
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(
-                color: isSelected
-                    ? AppTheme.primaryColor
-                    : AppTheme.primaryColor.withOpacity(0.12),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    'Dettaglio',
-                    style: GoogleFonts.poppins(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w600,
-                      color: isSelected ? Colors.white : AppTheme.primaryColor,
-                    ),
-                  ),
-                  const SizedBox(width: 3),
-                  Icon(
-                    Icons.arrow_forward,
-                    size: 10,
-                    color: isSelected ? Colors.white : AppTheme.primaryColor,
-                  ),
-                ],
-              ),
-            ),
+        const Icon(Icons.touch_app_rounded,
+            size: 16, color: AppTheme.textTertiaryColor),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Text(
+            'Tocca una stazione per i dettagli',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppText.caption,
           ),
         ),
+        if (horizontal && count > 1) ...[
+          const SizedBox(width: AppSpace.xs),
+          Text(
+            'Scorri',
+            style: AppText.labelSmall.copyWith(
+              color: AppTheme.textTertiaryColor,
+            ),
+          ),
+          const Icon(Icons.chevron_right_rounded,
+              size: 16, color: AppTheme.textTertiaryColor),
+        ],
       ],
     );
   }
@@ -610,135 +592,104 @@ class _GuestFavoritesView extends StatelessWidget {
     return Scaffold(
       backgroundColor: AppTheme.backgroundColor,
       appBar: AppBar(
-        backgroundColor: AppTheme.surfaceColor,
-        elevation: 0,
         automaticallyImplyLeading: false,
-        title: Text(
-          'Preferiti',
-          style: GoogleFonts.poppins(
-            fontSize: 17,
-            fontWeight: FontWeight.w600,
-            color: AppTheme.textPrimaryColor,
-          ),
-        ),
+        title: const Text('Preferiti'),
       ),
       body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 32),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              const SizedBox(height: 16),
-              Container(
-                width: 100,
-                height: 100,
-                decoration: BoxDecoration(
-                  color: Colors.red.withOpacity(0.08),
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(Icons.favorite_rounded,
-                    size: 52, color: Colors.red),
-              ),
-              const SizedBox(height: 28),
-              Text(
-                'Salva le tue stazioni preferite',
-                textAlign: TextAlign.center,
-                style: GoogleFonts.poppins(
-                  fontSize: 22,
-                  fontWeight: FontWeight.bold,
-                  color: AppTheme.textPrimaryColor,
-                ),
-              ),
-              const SizedBox(height: 10),
-              Text(
-                'Crea un account gratuito e accedi ai tuoi benzinai preferiti con un tap, ovunque tu sia.',
-                textAlign: TextAlign.center,
-                style: GoogleFonts.poppins(
-                  fontSize: 14,
-                  height: 1.5,
-                  color: AppTheme.textSecondaryColor,
-                ),
-              ),
-              const SizedBox(height: 36),
-              ...(_benefits.map((b) => Padding(
-                    padding: const EdgeInsets.only(bottom: 14),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Container(
-                          width: 36,
-                          height: 36,
-                          decoration: BoxDecoration(
-                            color: AppTheme.primaryColor.withOpacity(0.10),
-                            shape: BoxShape.circle,
-                          ),
-                          child: Icon(b.$1,
-                              size: 18, color: AppTheme.primaryColor),
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(
+                AppSpace.xl, AppSpace.md, AppSpace.xl, AppSpace.xxl),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // Badge illustrativo (stesso stile di EmptyState)
+                  Center(
+                    child: Container(
+                      width: 96,
+                      height: 96,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [
+                            AppTheme.favoriteColor.withValues(alpha: 0.16),
+                            AppTheme.favoriteColor.withValues(alpha: 0.06),
+                          ],
                         ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Padding(
-                            padding: const EdgeInsets.only(top: 8),
-                            child: Text(
-                              b.$2,
-                              style: GoogleFonts.poppins(
-                                fontSize: 14,
-                                color: AppTheme.textPrimaryColor,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ))),
-              const SizedBox(height: 36),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton(
-                  onPressed: () => context
-                      .read<AuthBloc>()
-                      .add(const SignOutEvent(signUpMode: true)),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.primaryColor,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14)),
-                  ),
-                  child: Text(
-                    'Crea account gratuito',
-                    style: GoogleFonts.poppins(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
+                      ),
+                      child: const Icon(Icons.favorite_rounded,
+                          size: 44, color: AppTheme.favoriteColor),
                     ),
                   ),
-                ),
+                  const SizedBox(height: AppSpace.lg),
+                  Text(
+                    'Salva le tue stazioni preferite',
+                    textAlign: TextAlign.center,
+                    style: AppText.headline,
+                  ),
+                  const SizedBox(height: AppSpace.xs),
+                  Text(
+                    'Crea un account gratuito e accedi ai tuoi benzinai preferiti con un tap, ovunque tu sia.',
+                    textAlign: TextAlign.center,
+                    style: AppText.caption.copyWith(fontSize: 14.5),
+                  ),
+                  const SizedBox(height: AppSpace.xl),
+
+                  // Vantaggi
+                  AppCard(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpace.md, vertical: AppSpace.sm),
+                    child: Column(
+                      children: _benefits
+                          .map((b) => Padding(
+                                padding: const EdgeInsets.symmetric(
+                                    vertical: AppSpace.xs),
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      width: 40,
+                                      height: 40,
+                                      decoration: BoxDecoration(
+                                        color: AppTheme.primarySoft,
+                                        borderRadius: BorderRadius.circular(
+                                            AppRadius.sm),
+                                      ),
+                                      child: Icon(b.$1,
+                                          size: 20,
+                                          color: AppTheme.primaryColor),
+                                    ),
+                                    const SizedBox(width: AppSpace.sm),
+                                    Expanded(
+                                      child: Text(b.$2,
+                                          style: AppText.bodyStrong),
+                                    ),
+                                  ],
+                                ),
+                              ))
+                          .toList(),
+                    ),
+                  ),
+                  const SizedBox(height: AppSpace.xl),
+
+                  PrimaryButton(
+                    label: 'Crea account gratuito',
+                    onPressed: () => context
+                        .read<AuthBloc>()
+                        .add(const SignOutEvent(signUpMode: true)),
+                  ),
+                  const SizedBox(height: AppSpace.sm),
+                  OutlinedButton(
+                    onPressed: () =>
+                        context.read<AuthBloc>().add(const SignOutEvent()),
+                    child: const Text('Hai già un account? Accedi'),
+                  ),
+                ],
               ),
-              const SizedBox(height: 12),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton(
-                  onPressed: () =>
-                      context.read<AuthBloc>().add(const SignOutEvent()),
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                    side: BorderSide(
-                        color: AppTheme.primaryColor.withOpacity(0.5)),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14)),
-                  ),
-                  child: Text(
-                    'Hai già un account? Accedi',
-                    style: GoogleFonts.poppins(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w500,
-                      color: AppTheme.primaryColor,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 32),
-            ],
+            ),
           ),
         ),
       ),

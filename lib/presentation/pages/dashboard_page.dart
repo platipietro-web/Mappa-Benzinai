@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:mappa_prezzi_benzina/domain/entities/dashboard_stats.dart';
 import 'package:mappa_prezzi_benzina/features/vehicles/vehicle_bloc.dart';
 import 'package:mappa_prezzi_benzina/presentation/bloc/dashboard_bloc.dart';
 import 'package:mappa_prezzi_benzina/presentation/theme/app_theme.dart';
+import 'package:mappa_prezzi_benzina/presentation/widgets/ui/app_ui.dart';
+
+/// Larghezza massima dei contenuti su schermi larghi.
+const double _kMaxContentWidth = 720;
 
 class DashboardPage extends StatelessWidget {
   const DashboardPage({Key? key}) : super(key: key);
@@ -14,26 +17,17 @@ class DashboardPage extends StatelessWidget {
     return Scaffold(
       backgroundColor: AppTheme.backgroundColor,
       appBar: AppBar(
-        backgroundColor: AppTheme.surfaceColor,
-        elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded,
-              color: AppTheme.textPrimaryColor),
+          tooltip: 'Indietro',
+          icon: const Icon(Icons.arrow_back_rounded),
           onPressed: () => Navigator.pop(context),
         ),
-        title: Text(
-          'La tua dashboard',
-          style: GoogleFonts.poppins(
-            fontSize: 17,
-            fontWeight: FontWeight.w600,
-            color: AppTheme.textPrimaryColor,
-          ),
-        ),
+        title: const Text('La tua dashboard'),
       ),
       body: BlocBuilder<DashboardBloc, DashboardState>(
         builder: (context, state) {
           if (state.isLoading) {
-            return const Center(child: CircularProgressIndicator());
+            return const _DashboardSkeleton();
           }
 
           final stats = state.stats;
@@ -46,44 +40,46 @@ class DashboardPage extends StatelessWidget {
               context.watch<VehicleBloc>().state.defaultVehicle?.name ?? '';
 
           return SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _sectionTitle('Riepilogo'),
-                if (vehicleName.isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  Row(
-                    children: [
-                      const Icon(Icons.directions_car_rounded,
-                          size: 14, color: AppTheme.textSecondaryColor),
-                      const SizedBox(width: 4),
-                      Text(
-                        vehicleName,
-                        style: GoogleFonts.poppins(
-                          fontSize: 12,
-                          color: AppTheme.textSecondaryColor,
-                        ),
+            padding: const EdgeInsets.fromLTRB(
+                AppSpace.page, AppSpace.xs, AppSpace.page, AppSpace.xxl),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: _kMaxContentWidth),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SectionHeader(
+                      title: 'Riepilogo',
+                      trailing: vehicleName.isNotEmpty
+                          ? Flexible(
+                              child: AppTag(
+                                label: vehicleName,
+                                icon: Icons.directions_car_rounded,
+                              ),
+                            )
+                          : null,
+                    ),
+                    _kpiGrid(stats),
+                    if (stats.monthlyHistory.isNotEmpty) ...[
+                      const SizedBox(height: AppSpace.xl),
+                      const SectionHeader(
+                        title: 'Spesa mensile',
+                        subtitle: 'Ultimi 6 mesi',
                       ),
+                      _BarChart(monthlyHistory: stats.monthlyHistory),
                     ],
-                  ),
-                ],
-                const SizedBox(height: 12),
-                _kpiRow(stats),
-                const SizedBox(height: 24),
-                _sectionTitle('Spesa mensile (ultimi 6 mesi)'),
-                const SizedBox(height: 12),
-                _BarChart(monthlyHistory: stats.monthlyHistory),
-                const SizedBox(height: 24),
-                _sectionTitle('Prezzi medi'),
-                const SizedBox(height: 12),
-                _priceComparison(stats),
-                if (stats.topSuggestion != null) ...[
-                  const SizedBox(height: 24),
-                  _suggestionCard(stats.topSuggestion!),
-                ],
-                const SizedBox(height: 32),
-              ],
+                    if (stats.avgPriceChosen != 0) ...[
+                      const SizedBox(height: AppSpace.xl),
+                      const SectionHeader(title: 'Prezzi medi'),
+                      _priceComparison(stats),
+                    ],
+                    if (stats.topSuggestion != null) ...[
+                      const SizedBox(height: AppSpace.xl),
+                      _suggestionCard(stats.topSuggestion!),
+                    ],
+                  ],
+                ),
+              ),
             ),
           );
         },
@@ -94,71 +90,47 @@ class DashboardPage extends StatelessWidget {
   // ─── Empty state ───────────────────────────────────────────────────────────
 
   Widget _emptyState() {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.bar_chart_rounded,
-                size: 64, color: AppTheme.borderColor),
-            const SizedBox(height: 16),
-            Text(
-              'Nessun dato ancora',
-              style: GoogleFonts.poppins(
-                fontSize: 16,
-                fontWeight: FontWeight.w600,
-                color: AppTheme.textPrimaryColor,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Registra il tuo primo rifornimento aprendo il dettaglio di un distributore.',
-              textAlign: TextAlign.center,
-              style: GoogleFonts.poppins(
-                fontSize: 13,
-                color: AppTheme.textSecondaryColor,
-              ),
-            ),
-          ],
-        ),
-      ),
+    return const EmptyState(
+      icon: Icons.bar_chart_rounded,
+      title: 'Nessun dato ancora',
+      message:
+          'Registra il tuo primo rifornimento aprendo il dettaglio di un distributore.',
     );
   }
 
-  // ─── KPI row ───────────────────────────────────────────────────────────────
+  // ─── KPI ───────────────────────────────────────────────────────────────────
 
-  Widget _kpiRow(DashboardStats stats) {
-    return Row(
+  Widget _kpiGrid(DashboardStats stats) {
+    final saved = stats.totalSaved;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Expanded(
-          child: _KpiCard(
-            icon: Icons.local_gas_station_rounded,
-            label: 'Rifornimenti',
-            value: '${stats.refuelingCount}',
-            color: AppTheme.primaryColor,
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: _KpiCard(
-            icon: Icons.euro_rounded,
-            label: 'Spesa totale',
-            value: '€ ${stats.totalSpent.toStringAsFixed(0)}',
-            color: Colors.blue[600]!,
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: _KpiCard(
-            icon: Icons.savings_rounded,
-            label: 'Risparmiato',
-            value: stats.totalSaved >= 0
-                ? '€ ${stats.totalSaved.toStringAsFixed(0)}'
-                : '-€ ${stats.totalSaved.abs().toStringAsFixed(0)}',
-            color: stats.totalSaved >= 0
-                ? const Color(0xFF4CAF50)
-                : Colors.orange[700]!,
+        _SpendHero(totalSpent: stats.totalSpent),
+        const SizedBox(height: AppSpace.sm),
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: StatTile(
+                  icon: Icons.local_gas_station_rounded,
+                  label: 'Rifornimenti',
+                  value: '${stats.refuelingCount}',
+                  color: AppTheme.primaryColor,
+                ),
+              ),
+              const SizedBox(width: AppSpace.sm),
+              Expanded(
+                child: StatTile(
+                  icon: Icons.savings_rounded,
+                  label: 'Risparmiato',
+                  value: AppFormat.money(saved, decimals: 0),
+                  color: saved >= 0
+                      ? AppTheme.successColor
+                      : AppTheme.warningColor,
+                ),
+              ),
+            ],
           ),
         ),
       ],
@@ -173,34 +145,70 @@ class DashboardPage extends StatelessWidget {
     final diff = stats.avgPriceArea - stats.avgPriceChosen;
     final isBelow = diff > 0;
 
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppTheme.surfaceColor,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppTheme.borderColor),
-      ),
+    return AppCard(
+      padding: const EdgeInsets.fromLTRB(
+          AppSpace.md, AppSpace.sm, AppSpace.md, AppSpace.md),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _comparisonRow(
+            Icons.local_gas_station_rounded,
             'Prezzo medio scelto',
-            '€ ${stats.avgPriceChosen.toStringAsFixed(3)}/L',
+            '${AppFormat.euroPerLiter(stats.avgPriceChosen)}/L',
             AppTheme.primaryColor,
           ),
-          const SizedBox(height: 8),
+          const Divider(height: AppSpace.md),
           _comparisonRow(
+            Icons.place_rounded,
             'Prezzo medio zona',
-            '€ ${stats.avgPriceArea.toStringAsFixed(3)}/L',
+            '${AppFormat.euroPerLiter(stats.avgPriceArea)}/L',
             AppTheme.textSecondaryColor,
           ),
           if (stats.avgPriceArea > 0) ...[
-            const Divider(height: 20, color: AppTheme.borderColor),
-            _comparisonRow(
-              isBelow ? 'Stai pagando meno della media' : 'Stai pagando più della media',
-              isBelow
-                  ? '- € ${diff.abs().toStringAsFixed(3)}/L'
-                  : '+ € ${diff.abs().toStringAsFixed(3)}/L',
-              isBelow ? const Color(0xFF4CAF50) : Colors.orange[700]!,
+            const SizedBox(height: AppSpace.sm),
+            Container(
+              padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpace.sm, vertical: 10),
+              decoration: BoxDecoration(
+                color: isBelow ? AppTheme.successSoft : AppTheme.warningSoft,
+                borderRadius: BorderRadius.circular(AppRadius.sm),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    isBelow
+                        ? Icons.trending_down_rounded
+                        : Icons.trending_up_rounded,
+                    size: 20,
+                    color: isBelow
+                        ? AppTheme.successColor
+                        : AppTheme.warningColor,
+                  ),
+                  const SizedBox(width: AppSpace.xs),
+                  Expanded(
+                    child: Text(
+                      isBelow
+                          ? 'Stai pagando meno della media'
+                          : 'Stai pagando più della media',
+                      style: AppText.label.copyWith(
+                        color: AppTheme.textPrimaryColor,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: AppSpace.xs),
+                  Text(
+                    isBelow
+                        ? '− ${AppFormat.euroPerLiter(diff.abs())}/L'
+                        : '+ ${AppFormat.euroPerLiter(diff.abs())}/L',
+                    style: AppText.numeric.copyWith(
+                      fontSize: 14,
+                      color: isBelow
+                          ? AppTheme.successColor
+                          : AppTheme.warningColor,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ],
         ],
@@ -208,116 +216,176 @@ class DashboardPage extends StatelessWidget {
     );
   }
 
-  Widget _comparisonRow(String label, String value, Color valueColor) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Text(
-          label,
-          style: GoogleFonts.poppins(
-            fontSize: 13,
-            color: AppTheme.textSecondaryColor,
+  Widget _comparisonRow(
+      IconData icon, String label, String value, Color accent) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        children: [
+          Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: accent.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(icon, size: 18, color: accent),
           ),
-        ),
-        Text(
-          value,
-          style: GoogleFonts.poppins(
-            fontSize: 13,
-            fontWeight: FontWeight.w700,
-            color: valueColor,
+          const SizedBox(width: AppSpace.sm),
+          Expanded(
+            child: Text(
+              label,
+              style: AppText.body.copyWith(color: AppTheme.textSecondaryColor),
+            ),
           ),
-        ),
-      ],
+          Text(value, style: AppText.price.copyWith(fontSize: 16)),
+        ],
+      ),
     );
   }
 
   // ─── Suggestion card ───────────────────────────────────────────────────────
 
   Widget _suggestionCard(String suggestion) {
+    return InfoBanner(
+      tone: Tone.primary,
+      icon: Icons.lightbulb_rounded,
+      title: 'Suggerimento',
+      message: suggestion,
+    );
+  }
+}
+
+// ─── Spesa totale in evidenza ─────────────────────────────────────────────────
+
+class _SpendHero extends StatelessWidget {
+  const _SpendHero({required this.totalSpent});
+
+  final double totalSpent;
+
+  @override
+  Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(AppSpace.lg),
       decoration: BoxDecoration(
-        color: AppTheme.primaryColor.withOpacity(0.07),
-        borderRadius: BorderRadius.circular(12),
-        border:
-            Border.all(color: AppTheme.primaryColor.withOpacity(0.25)),
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [AppTheme.ink, AppTheme.primaryDark],
+        ),
+        boxShadow: AppShadows.card,
       ),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.lightbulb_rounded,
-              color: AppTheme.primaryColor, size: 20),
-          const SizedBox(width: 10),
           Expanded(
-            child: Text(
-              suggestion,
-              style: GoogleFonts.poppins(
-                fontSize: 13,
-                color: AppTheme.textPrimaryColor,
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Spesa totale',
+                  style: AppText.label.copyWith(
+                    color: Colors.white.withValues(alpha: 0.75),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    AppFormat.money(totalSpent, decimals: 0),
+                    style: AppText.priceLarge.copyWith(
+                      color: Colors.white,
+                      fontSize: 32,
+                    ),
+                  ),
+                ),
+              ],
             ),
+          ),
+          const SizedBox(width: AppSpace.sm),
+          Container(
+            width: 48,
+            height: 48,
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(AppRadius.md),
+            ),
+            child: const Icon(Icons.euro_rounded, color: Colors.white, size: 24),
           ),
         ],
       ),
     );
   }
-
-  Widget _sectionTitle(String text) => Text(
-        text,
-        style: GoogleFonts.poppins(
-          fontSize: 16,
-          fontWeight: FontWeight.bold,
-          color: AppTheme.textPrimaryColor,
-        ),
-      );
 }
 
-// ─── KPI Card ─────────────────────────────────────────────────────────────────
+// ─── Caricamento ──────────────────────────────────────────────────────────────
 
-class _KpiCard extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final String value;
-  final Color color;
-
-  const _KpiCard({
-    required this.icon,
-    required this.label,
-    required this.value,
-    required this.color,
-  });
+class _DashboardSkeleton extends StatelessWidget {
+  const _DashboardSkeleton();
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
-      decoration: BoxDecoration(
-        color: AppTheme.surfaceColor,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppTheme.borderColor),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, color: color, size: 20),
-          const SizedBox(height: 8),
-          Text(
-            value,
-            style: GoogleFonts.poppins(
-              fontSize: 16,
-              fontWeight: FontWeight.bold,
-              color: color,
+    Widget card(double height) => Container(
+          height: height,
+          padding: const EdgeInsets.all(AppSpace.md),
+          decoration: BoxDecoration(
+            color: AppTheme.surfaceColor,
+            borderRadius: BorderRadius.circular(AppRadius.lg),
+            boxShadow: AppShadows.card,
+          ),
+          child: const Shimmer(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SkeletonBox(width: 34, height: 34, radius: 10),
+                SizedBox(height: 12),
+                SkeletonBox(width: 90, height: 18),
+                SizedBox(height: 8),
+                SkeletonBox(width: 60, height: 11),
+              ],
             ),
           ),
-          const SizedBox(height: 2),
-          Text(
-            label,
-            style: GoogleFonts.poppins(
-              fontSize: 10,
-              color: AppTheme.textSecondaryColor,
-            ),
+        );
+
+    return SingleChildScrollView(
+      physics: const NeverScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(
+          AppSpace.page, AppSpace.xs, AppSpace.page, AppSpace.xxl),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: _kMaxContentWidth),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Align(
+                alignment: Alignment.centerLeft,
+                child: Shimmer(child: SkeletonBox(width: 120, height: 20)),
+              ),
+              const SizedBox(height: AppSpace.sm),
+              const Shimmer(
+                child: SkeletonBox(height: 96, radius: AppRadius.lg),
+              ),
+              const SizedBox(height: AppSpace.sm),
+              Row(
+                children: [
+                  Expanded(child: card(124)),
+                  const SizedBox(width: AppSpace.sm),
+                  Expanded(child: card(124)),
+                ],
+              ),
+              const SizedBox(height: AppSpace.xl),
+              const Align(
+                alignment: Alignment.centerLeft,
+                child: Shimmer(child: SkeletonBox(width: 160, height: 20)),
+              ),
+              const SizedBox(height: AppSpace.sm),
+              const Shimmer(
+                child: SkeletonBox(height: 200, radius: AppRadius.lg),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -334,45 +402,41 @@ class _BarChart extends StatelessWidget {
   Widget build(BuildContext context) {
     if (monthlyHistory.isEmpty) return const SizedBox.shrink();
 
-    return Container(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-      decoration: BoxDecoration(
-        color: AppTheme.surfaceColor,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppTheme.borderColor),
-      ),
+    return AppCard(
+      padding: const EdgeInsets.fromLTRB(
+          AppSpace.md, AppSpace.lg, AppSpace.md, AppSpace.md),
       child: Column(
         children: [
           SizedBox(
-            height: 140,
+            height: 150,
             child: CustomPaint(
               painter: _BarChartPainter(monthlyHistory),
               child: const SizedBox.expand(),
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: AppSpace.xs),
+          // Un'etichetta per gruppo di barre, centrata come nel painter.
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
             children: monthlyHistory
                 .map(
-                  (m) => Text(
-                    m.label,
-                    style: GoogleFonts.poppins(
-                      fontSize: 10,
-                      color: AppTheme.textSecondaryColor,
+                  (m) => Expanded(
+                    child: Text(
+                      m.label,
+                      textAlign: TextAlign.center,
+                      style: AppText.labelSmall,
                     ),
                   ),
                 )
                 .toList(),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: AppSpace.md),
           // Legenda
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               _legendDot(AppTheme.primaryColor, 'Spesa'),
-              const SizedBox(width: 16),
-              _legendDot(const Color(0xFF4CAF50), 'Risparmio'),
+              const SizedBox(width: AppSpace.lg),
+              _legendDot(AppTheme.successColor, 'Risparmio'),
             ],
           ),
         ],
@@ -384,17 +448,17 @@ class _BarChart extends StatelessWidget {
     return Row(
       children: [
         Container(
-          width: 8,
-          height: 8,
-          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+          width: 10,
+          height: 10,
+          decoration: BoxDecoration(
+            color: color,
+            borderRadius: BorderRadius.circular(3),
+          ),
         ),
-        const SizedBox(width: 4),
+        const SizedBox(width: 6),
         Text(
           label,
-          style: GoogleFonts.poppins(
-            fontSize: 10,
-            color: AppTheme.textSecondaryColor,
-          ),
+          style: AppText.label.copyWith(color: AppTheme.textSecondaryColor),
         ),
       ],
     );
@@ -418,11 +482,11 @@ class _BarChartPainter extends CustomPainter {
     final groupWidth = size.width / data.length;
 
     final spendPaint = Paint()
-      ..color = AppTheme.primaryColor.withOpacity(0.8)
+      ..color = AppTheme.primaryColor.withValues(alpha: 0.85)
       ..style = PaintingStyle.fill;
 
     final savingPaint = Paint()
-      ..color = const Color(0xFF4CAF50).withOpacity(0.8)
+      ..color = AppTheme.successColor.withValues(alpha: 0.85)
       ..style = PaintingStyle.fill;
 
     final baselinePaint = Paint()
@@ -451,8 +515,8 @@ class _BarChartPainter extends CustomPainter {
       );
       canvas.drawRRect(
         RRect.fromRectAndCorners(spendRect,
-            topLeft: const Radius.circular(3),
-            topRight: const Radius.circular(3)),
+            topLeft: const Radius.circular(5),
+            topRight: const Radius.circular(5)),
         spendPaint,
       );
 
@@ -468,8 +532,8 @@ class _BarChartPainter extends CustomPainter {
         );
         canvas.drawRRect(
           RRect.fromRectAndCorners(saveRect,
-              topLeft: const Radius.circular(3),
-              topRight: const Radius.circular(3)),
+              topLeft: const Radius.circular(5),
+              topRight: const Radius.circular(5)),
           savingPaint,
         );
       }

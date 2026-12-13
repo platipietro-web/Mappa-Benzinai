@@ -1,18 +1,17 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 import 'package:mappa_prezzi_benzina/core/utils/staleness.dart';
 import 'package:mappa_prezzi_benzina/presentation/theme/app_theme.dart';
 
 /// Etichetta "Aggiornato X fa". Se il prezzo è vecchio (oltre
-/// [stalePriceThreshold]) viene evidenziata per segnalare che potrebbe non
-/// essere più attendibile.
+/// [stalePriceThreshold]) diventa un piccolo badge ambra: segnala che il
+/// prezzo potrebbe essere cambiato senza allarmare.
 class UpdatedAtLabel extends StatelessWidget {
   const UpdatedAtLabel({super.key, required this.lastUpdated, this.dense = false});
 
   final DateTime lastUpdated;
 
-  /// true = versione compatta senza badge (usata nelle card piccole).
+  /// true = versione compatta (card piccole): niente testo esplicativo.
   final bool dense;
 
   @override
@@ -21,39 +20,54 @@ class UpdatedAtLabel extends StatelessWidget {
     final label = 'Aggiornato ${timeAgo(lastUpdated)}';
 
     if (!stale) {
-      return Text(
-        label,
-        style: GoogleFonts.poppins(
-          fontSize: 11,
-          color: AppTheme.textSecondaryColor,
-        ),
-      );
-    }
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: AppTheme.accentColor.withOpacity(0.14),
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: AppTheme.accentColor.withOpacity(0.4)),
-      ),
-      child: Row(
+      return Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.warning_amber_rounded,
-              size: 13, color: AppTheme.accentColor),
-          const SizedBox(width: 5),
+          const Icon(Icons.schedule_rounded,
+              size: 14, color: AppTheme.textTertiaryColor),
+          const SizedBox(width: 4),
           Flexible(
             child: Text(
-              '$label · prezzo non aggiornato di recente',
-              style: GoogleFonts.poppins(
-                fontSize: 11,
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppText.labelSmall.copyWith(
                 fontWeight: FontWeight.w600,
-                color: AppTheme.accentColor,
+                color: AppTheme.textSecondaryColor,
               ),
             ),
           ),
         ],
+      );
+    }
+
+    return Tooltip(
+      message: 'Il gestore non comunica il prezzo da un po\': '
+          'potrebbe essere cambiato.',
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(
+          color: AppTheme.warningSoft,
+          borderRadius: BorderRadius.circular(AppRadius.pill),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.history_rounded,
+                size: 14, color: AppTheme.warningColor),
+            const SizedBox(width: 4),
+            Flexible(
+              child: Text(
+                dense ? label : '$label · da verificare',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppText.labelSmall.copyWith(
+                  color: AppTheme.warningColor,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
