@@ -897,14 +897,14 @@ class _MapPageState extends State<MapPage> {
                     attributionBottomInset: panelOverlap),
               ),
 
-              // Velo chiaro sotto la status bar: icone leggibili sulla mappa.
+              // Fondo pieno sotto la status bar: icone leggibili e niente
+              // mappa sfocata da Safari sotto la Dynamic Island.
               if (topInset > 0)
-                Positioned(
+                const Positioned(
                   top: 0,
                   left: 0,
                   right: 0,
-                  height: topInset + AppSpace.md,
-                  child: const _StatusBarVeil(),
+                  child: StatusBarBackdrop(),
                 ),
 
               // ── Legenda colori dei pin (in basso a sinistra) ───────────
@@ -2335,29 +2335,6 @@ class _PanelHandle extends StatelessWidget {
           decoration: BoxDecoration(
             color: color,
             borderRadius: BorderRadius.circular(AppRadius.pill),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Sfumatura chiara sotto la status bar, sopra la mappa.
-class _StatusBarVeil extends StatelessWidget {
-  const _StatusBarVeil();
-
-  @override
-  Widget build(BuildContext context) {
-    return IgnorePointer(
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              AppTheme.surfaceColor.withValues(alpha: 0.85),
-              AppTheme.surfaceColor.withValues(alpha: 0),
-            ],
           ),
         ),
       ),

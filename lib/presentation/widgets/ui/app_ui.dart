@@ -695,6 +695,48 @@ class PriceLevelLegend extends StatelessWidget {
   }
 }
 
+// ─── Fondo sotto la barra di stato ───────────────────────────────────────────
+
+/// Fascia a tinta unita sotto la barra di stato (Dynamic Island / notch),
+/// per le schermate con la mappa a tutto schermo. Il contenuto non passa
+/// più sotto la barra di stato, dove su iPhone Safari lo sfocherebbe: la
+/// fascia è piena per tutta l'area di sistema e sfuma sulla mappa solo
+/// negli ultimi [fade] px. Senza margine in alto (desktop, Android con barra
+/// opaca) non disegna nulla.
+class StatusBarBackdrop extends StatelessWidget {
+  const StatusBarBackdrop({
+    super.key,
+    this.color = AppTheme.backgroundColor,
+    this.fade = 10,
+  });
+
+  final Color color;
+  final double fade;
+
+  @override
+  Widget build(BuildContext context) {
+    final top = MediaQuery.paddingOf(context).top;
+    if (top <= 0) return const SizedBox.shrink();
+    final height = top + fade;
+    return IgnorePointer(
+      child: SizedBox(
+        height: height,
+        width: double.infinity,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              stops: [0, top / height, 1],
+              colors: [color, color, color.withValues(alpha: 0)],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 // ─── Pulsanti ────────────────────────────────────────────────────────────────
 
 /// Pulsante tondo per controlli flottanti (mappa) e azioni rapide.

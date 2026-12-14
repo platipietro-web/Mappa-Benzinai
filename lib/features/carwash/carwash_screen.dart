@@ -566,6 +566,15 @@ class _CarWashScreenState extends State<CarWashScreen> {
                 attributionBottomPadding: AppRadius.xl,
               ),
             ),
+
+            // Fondo pieno sotto la status bar: niente mappa sfocata da
+            // Safari sotto la Dynamic Island.
+            const Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: StatusBarBackdrop(),
+            ),
             ..._buildMapControls(
               state,
               top: barTop + _kSearchBarHeight + AppSpace.sm,
