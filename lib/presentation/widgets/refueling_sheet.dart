@@ -48,6 +48,7 @@ Future<void> showRefuelingSheet(
   return showModalBottomSheet(
     context: context,
     isScrollControlled: true,
+    useSafeArea: true,
     builder: (ctx) {
       return StatefulBuilder(
         builder: (ctx, setSheet) {

@@ -1397,6 +1397,7 @@ class _CarWashScreenState extends State<CarWashScreen> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       constraints: const BoxConstraints(maxWidth: _kSheetMaxWidth),
       builder: (_) => StatefulBuilder(
         builder: (sheetCtx, setSheetState) {
@@ -1631,6 +1632,7 @@ class _CarWashScreenState extends State<CarWashScreen> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       constraints: const BoxConstraints(maxWidth: _kSheetMaxWidth),
       builder: (sheetCtx) => StatefulBuilder(
         builder: (ctx, setSheetState) => Padding(

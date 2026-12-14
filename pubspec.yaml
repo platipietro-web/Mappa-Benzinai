@@ -51,6 +51,7 @@ dependencies:
 
   # Logging
   logger: ^2.0.0
+  web: ^1.1.1
 
 dev_dependencies:
   flutter_test:

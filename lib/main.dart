@@ -25,6 +25,7 @@ import 'package:mappa_prezzi_benzina/features/carwash/carwash_bloc.dart';
 import 'package:mappa_prezzi_benzina/features/carwash/carwash_favorites_bloc.dart';
 import 'package:mappa_prezzi_benzina/features/vehicles/vehicle_bloc.dart';
 import 'package:mappa_prezzi_benzina/presentation/pages/legal_page.dart';
+import 'package:mappa_prezzi_benzina/core/platform/web_safe_area.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -72,6 +73,10 @@ class MyApp extends StatelessWidget {
         theme: AppTheme.lightTheme,
         darkTheme: AppTheme.darkTheme,
         themeMode: ThemeMode.light,
+        // Sul web passa all'app le aree sicure di iPhone (Dynamic Island,
+        // barra home): senza, Flutter web le considera sempre zero.
+        builder: (context, child) =>
+            WebSafeArea(child: child ?? const SizedBox.shrink()),
         home: BlocListener<AuthBloc, AuthState>(
           listener: (context, state) {
             if (state is Authenticated && !state.isAnonymous) {

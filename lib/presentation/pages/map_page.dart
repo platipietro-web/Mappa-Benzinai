@@ -1919,6 +1919,7 @@ class _MapPageState extends State<MapPage> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       builder: (context) => FilterBottomSheet(
         selectedFuelTypes: _selectedFuelTypes,
         selectedBrands: _selectedBrands,

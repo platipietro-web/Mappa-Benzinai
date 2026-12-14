@@ -226,6 +226,7 @@ class _StationDetailPageState extends State<StationDetailPage> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       builder: (sheetCtx) => StatefulBuilder(
         builder: (ctx, setSheetState) {
           final currentPrice = station.prices[selectedFuel]!;
