@@ -695,42 +695,41 @@ class PriceLevelLegend extends StatelessWidget {
   }
 }
 
-// ─── Fondo sotto la barra di stato ───────────────────────────────────────────
+// ─── Barra superiore delle mappe ─────────────────────────────────────────────
 
-/// Fascia a tinta unita sotto la barra di stato (Dynamic Island / notch),
-/// per le schermate con la mappa a tutto schermo. Il contenuto non passa
-/// più sotto la barra di stato, dove su iPhone Safari lo sfocherebbe: la
-/// fascia è piena per tutta l'area di sistema e sfuma sulla mappa solo
-/// negli ultimi [fade] px. Senza margine in alto (desktop, Android con barra
-/// opaca) non disegna nulla.
-class StatusBarBackdrop extends StatelessWidget {
-  const StatusBarBackdrop({
+/// Fondo a tinta unita dietro la barra di ricerca delle schermate con la
+/// mappa, compresa l'area della barra di stato. La mappa comincia sotto:
+/// su iPhone (iOS 26) il sistema sfoca il bordo alto dei contenuti e una
+/// mappa lì apparirebbe sfocata, mentre su un fondo pieno l'effetto non si
+/// vede. Bordo netto con filo e ombra leggera, nessuna sfumatura.
+class MapHeaderBackdrop extends StatelessWidget {
+  const MapHeaderBackdrop({
     super.key,
+    required this.height,
     this.color = AppTheme.backgroundColor,
-    this.fade = 10,
   });
 
+  /// Altezza totale, barra di stato inclusa.
+  final double height;
   final Color color;
-  final double fade;
 
   @override
   Widget build(BuildContext context) {
-    final top = MediaQuery.paddingOf(context).top;
-    if (top <= 0) return const SizedBox.shrink();
-    final height = top + fade;
     return IgnorePointer(
-      child: SizedBox(
+      child: Container(
         height: height,
-        width: double.infinity,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              stops: [0, top / height, 1],
-              colors: [color, color, color.withValues(alpha: 0)],
-            ),
+        decoration: BoxDecoration(
+          color: color,
+          border: const Border(
+            bottom: BorderSide(color: AppTheme.borderColor),
           ),
+          boxShadow: [
+            BoxShadow(
+              color: AppTheme.ink.withValues(alpha: 0.06),
+              blurRadius: 10,
+              offset: const Offset(0, 2),
+            ),
+          ],
         ),
       ),
     );

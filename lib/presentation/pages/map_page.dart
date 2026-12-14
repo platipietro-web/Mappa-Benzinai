@@ -872,6 +872,8 @@ class _MapPageState extends State<MapPage> {
     const panelOverlap = AppRadius.xl;
     const margin = AppSpace.sm;
     final barBottom = topInset + margin + _kFloatingBarHeight;
+    // Barra superiore piena (stato + ricerca): la mappa comincia sotto.
+    final headerHeight = barBottom + AppSpace.xs;
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: _kMapStatusBarStyle,
@@ -892,20 +894,21 @@ class _MapPageState extends State<MapPage> {
           return Stack(
             children: [
               Positioned.fill(
+                top: headerHeight,
                 bottom: panelHeight - panelOverlap,
                 child: _buildMap(state, stations,
                     attributionBottomInset: panelOverlap),
               ),
 
-              // Fondo pieno sotto la status bar: icone leggibili e niente
-              // mappa sfocata da Safari sotto la Dynamic Island.
-              if (topInset > 0)
-                const Positioned(
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  child: StatusBarBackdrop(),
-                ),
+              // Barra superiore piena dietro ricerca e filtri: su iPhone il
+              // sistema sfoca il bordo alto della pagina, così non tocca la
+              // mappa.
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: MapHeaderBackdrop(height: headerHeight),
+              ),
 
               // ── Legenda colori dei pin (in basso a sinistra) ───────────
               Positioned(

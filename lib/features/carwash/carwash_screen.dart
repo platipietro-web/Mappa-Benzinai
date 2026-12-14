@@ -544,6 +544,8 @@ class _CarWashScreenState extends State<CarWashScreen> {
     final media = MediaQuery.of(context);
     final bottomInset = media.padding.bottom;
     final barTop = media.padding.top + AppSpace.sm;
+    // Barra superiore piena (stato + ricerca): la mappa comincia sotto.
+    final headerHeight = barTop + _kSearchBarHeight + AppSpace.xs;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -556,6 +558,7 @@ class _CarWashScreenState extends State<CarWashScreen> {
           children: [
             // La mappa prosegue sotto gli angoli arrotondati del pannello.
             Positioned.fill(
+              top: headerHeight,
               bottom: panelHeight - AppRadius.xl,
               child: CarWashMap(
                 mapController: _mapController,
@@ -567,13 +570,13 @@ class _CarWashScreenState extends State<CarWashScreen> {
               ),
             ),
 
-            // Fondo pieno sotto la status bar: niente mappa sfocata da
-            // Safari sotto la Dynamic Island.
-            const Positioned(
+            // Barra superiore piena dietro la ricerca: su iPhone il sistema
+            // sfoca il bordo alto della pagina, così non tocca la mappa.
+            Positioned(
               top: 0,
               left: 0,
               right: 0,
-              child: StatusBarBackdrop(),
+              child: MapHeaderBackdrop(height: headerHeight),
             ),
             ..._buildMapControls(
               state,
